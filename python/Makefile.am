@@ -117,7 +117,6 @@ TEST_DATA_FILES =                                           \
     $(TEST_DIR)/data/nonconvex_prism_vertices2.npz          \
     $(TEST_DIR)/data/nonconvex_prism_vertices3.npz          \
     $(TEST_DIR)/data/strip-flux.v.k01.b04.x.h5              \
-    $(TEST_DIR)/data/subpixel_avg-epsilon.h5                \
     $(TEST_DIR)/data/tri-rods-e.k11.b08.z.tm-r-m3-n32.h5    \
     $(TEST_DIR)/data/tri-rods-e.k11.b08.z.tm.h5             \
     $(TEST_DIR)/data/tri-rods-epsilon-r-m3-n32.h5           \

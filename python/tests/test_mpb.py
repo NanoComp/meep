@@ -37,6 +37,8 @@ class TestModeSolver(ApproxComparisonTestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp_dir = mp.make_output_directory()
+        cls.shared_te_prefix = os.path.join(cls.temp_dir, f"shared_te-{mp.my_rank()}")
+        cls._te_solver = None
 
     def tearDown(self):
         end = time.time() - self.start
@@ -44,7 +46,33 @@ class TestModeSolver(ApproxComparisonTestCase):
 
     @classmethod
     def tearDownClass(cls):
+        cls._te_solver = None
         mp.delete_directory(cls.temp_dir)
+
+    def shared_te_solver(self):
+        """Returns the converged run_te() of init_solver(), computed only once.
+
+        Most tests of the solver's field/output functions only need the state
+        after this run, so they share it instead of each repeating the run.
+        Tests must leave the eigenvectors as they found them (restore them via
+        addCleanup if modified).  fix_*field_phase is fine: it sets a canonical
+        phase that does not depend on the phase it starts from.
+
+        The run also writes, under shared_te_prefix, the files checked by
+        test_poynting (at an intermediate k-point) and
+        test_output_dpwr_in_objects.
+        """
+        cls = type(self)
+        if cls._te_solver is None:
+            ms = self.init_solver()
+            ms.filename_prefix = cls.shared_te_prefix
+            ms.run_te(
+                mpb.output_at_kpoint(mp.Vector3(0.5, 0.5), mpb.output_poynting),
+                mpb.output_dpwr_in_objects(mpb.output_dfield, 0.85, ms.geometry),
+            )
+            cls._te_solver = ms
+        cls._te_solver.filename_prefix = self.filename_prefix
+        return cls._te_solver
 
     def init_solver(self, geom=True, num_bands=8):
         k_points = [mp.Vector3(), mp.Vector3(0.5), mp.Vector3(0.5, 0.5), mp.Vector3()]
@@ -396,10 +424,9 @@ class TestModeSolver(ApproxComparisonTestCase):
             (0.1652326724344101, 1.086072932359415, 1.0878689635052692),
         ]
 
-        ms = self.init_solver()
-        ms.run_te()
+        ms = self.shared_te_solver()
 
-        kdom = ms.get_dominant_planewave(1)
+        ms.get_dominant_planewave(1)
 
         self.check_band_range_data(expected_brd, ms.band_range_data)
         for e, r in zip(expected_freqs, ms.all_freqs[-1]):
@@ -455,8 +482,7 @@ class TestModeSolver(ApproxComparisonTestCase):
         self.check_band_range_data(expected_brd, ms.band_range_data)
 
     def _test_get_field(self, field):
-        ms = self.init_solver()
-        ms.run_te()
+        ms = self.shared_te_solver()
         get_field_func = getattr(ms, f"get_{field}field")
         fix_phase_func = getattr(mpb, f"fix_{field}field_phase")
         fix_phase_func(ms, ms.num_bands)
@@ -480,19 +506,19 @@ class TestModeSolver(ApproxComparisonTestCase):
         self._test_get_field("h")
 
     def test_output_field_to_file(self):
+        # Also checks the subpixel-averaged epsilon (incl. its tensor
+        # components) of the cylinder against the reference.
         fname = "tutorial-epsilon.h5"
         data_path = os.path.join(self.data_dir, fname)
 
-        ms = self.init_solver()
-        ms.run_te()
+        ms = self.shared_te_solver()
         ms.output_epsilon()
 
         res_path = f"{self.filename_prefix}-epsilon.h5"
         self.compare_h5_files(data_path, res_path)
 
     def test_compute_field_energy(self):
-        ms = self.init_solver()
-        ms.run_te()
+        ms = self.shared_te_solver()
         mpb.fix_hfield_phase(ms, 8)
         ms.get_dfield(8)
         field_pt = ms.get_field_point(mp.Vector3(0.5, 0.5))
@@ -554,8 +580,7 @@ class TestModeSolver(ApproxComparisonTestCase):
         )
 
     def test_compute_group_velocity(self):
-        ms = self.init_solver()
-        ms.run_te()
+        ms = self.shared_te_solver()
         res1 = ms.compute_group_velocity_component(mp.Vector3(0.5, 0.5))
         res2 = ms.compute_one_group_velocity(8)
         res3 = ms.compute_one_group_velocity_component(mp.Vector3(0.5, 0.5), 8)
@@ -595,20 +620,14 @@ class TestModeSolver(ApproxComparisonTestCase):
         self.compare_h5_files(ref_path, res_path)
 
     def test_output_dpwr_in_objects(self):
-        ms = self.init_solver()
-        ms.run_te(mpb.output_dpwr_in_objects(mpb.output_dfield, 0.85, ms.geometry))
+        # The output_dpwr_in_objects band function is run by shared_te_solver.
+        self.shared_te_solver()
 
-        ref_fname1 = "tutorial-d.k01.b02.te.h5"
-        ref_fname2 = "tutorial-d.k16.b02.te.h5"
-
-        ref_path1 = os.path.join(self.data_dir, ref_fname1)
-        ref_path2 = os.path.join(self.data_dir, ref_fname2)
-
-        res_path1 = ref_fname1.replace("tutorial", ms.filename_prefix)
-        res_path2 = ref_fname2.replace("tutorial", ms.filename_prefix)
-
-        self.compare_h5_files(ref_path1, res_path1)
-        self.compare_h5_files(ref_path2, res_path2)
+        for ref_fname in ["tutorial-d.k01.b02.te.h5", "tutorial-d.k16.b02.te.h5"]:
+            with self.subTest(ref_fname=ref_fname):
+                ref_path = os.path.join(self.data_dir, ref_fname)
+                res_path = ref_fname.replace("tutorial", self.shared_te_prefix)
+                self.compare_h5_files(ref_path, res_path)
 
     def test_triangular_lattice(self):
 
@@ -804,8 +823,7 @@ class TestModeSolver(ApproxComparisonTestCase):
         self.assertAlmostEqual(9.300716530269426e-9, rootval, places=3)
 
     def test_output_charge_density(self):
-        ms = self.init_solver()
-        ms.run_te()
+        ms = self.shared_te_solver()
         mpb.fix_efield_phase(ms, 8)
         mpb.output_charge_density(ms, 8)
 
@@ -1487,63 +1505,6 @@ class TestModeSolver(ApproxComparisonTestCase):
             ref = f["data-new"][()]
             self.assertClose(ref, new_eps, epsilon=1e-4)
 
-    def test_subpixel_averaging(self):
-        ms = self.init_solver()
-        ms.run_te()
-        ms.output_epsilon()
-
-        expected_brd = [
-            (
-                (0.0, mp.Vector3(0.0, 0.0, 0.0)),
-                (0.49683586474489877, mp.Vector3(0.5, 0.5, 0.0)),
-            ),
-            (
-                (0.4415884497225449, mp.Vector3(0.5, 0.0, 0.0)),
-                (0.5931405141160885, mp.Vector3(0.5, 0.5, 0.0)),
-            ),
-            (
-                (0.5931535863117832, mp.Vector3(0.5, 0.5, 0.0)),
-                (0.7732265593069759, mp.Vector3(0.0, 0.0, 0.0)),
-            ),
-            (
-                (0.6791690130757013, mp.Vector3(0.5, 0.5, 0.0)),
-                (
-                    0.80968915516771,
-                    mp.Vector3(0.30000000000000004, 0.30000000000000004, 0.0),
-                ),
-            ),
-            (
-                (0.8241814443502151, mp.Vector3(0.5, 0.30000000000000004, 0.0)),
-                (0.9229965195855876, mp.Vector3(0.0, 0.0, 0.0)),
-            ),
-            (
-                (0.8819770916660669, mp.Vector3(0.5, 0.5, 0.0)),
-                (1.0291597050650205, mp.Vector3(0.5, 0.0, 0.0)),
-            ),
-            (
-                (0.8819818134421844, mp.Vector3(0.5, 0.5, 0.0)),
-                (1.086072932359415, mp.Vector3(0.5, 0.0, 0.0)),
-            ),
-            (
-                (1.0878689635052692, mp.Vector3(0.5, 0.0, 0.0)),
-                (1.1119173707556929, mp.Vector3(0.5, 0.5, 0.0)),
-            ),
-        ]
-
-        expected_gap_list = [
-            (0.0022038709776893727, 0.5931405141160885, 0.5931535863117832),
-            (1.7739824912427062, 0.80968915516771, 0.8241814443502151),
-            (0.1652326724344101, 1.086072932359415, 1.0878689635052692),
-        ]
-
-        ref_fn = "subpixel_avg-epsilon.h5"
-        ref_path = os.path.join(self.data_dir, ref_fn)
-        res_path = ref_fn.replace("subpixel_avg", self.filename_prefix)
-
-        self.compare_h5_files(ref_path, res_path)
-        self.check_band_range_data(expected_brd, ms.band_range_data)
-        self.check_gap_list(expected_gap_list, ms.gap_list)
-
     def test_run_te_with_mu_material(self):
         ms = self.init_solver(geom=False)
         ms.geometry = [mp.Cylinder(0.2, material=mp.Medium(mu=5))]
@@ -1601,8 +1562,7 @@ class TestModeSolver(ApproxComparisonTestCase):
             self.assertClose(data, mu, epsilon=1e-4)
 
     def test_output_tot_pwr(self):
-        ms = self.init_solver()
-        ms.run_te()
+        ms = self.shared_te_solver()
         mpb.output_tot_pwr(ms, 8)
 
         ref_fname = "tutorial-tot.rpwr.k16.b08.te.h5"
@@ -1619,8 +1579,9 @@ class TestModeSolver(ApproxComparisonTestCase):
         self.assertClose(expected, arr, epsilon=1e-4)
 
     def test_get_eigenvectors(self):
-        ms = self.init_solver()
-        ms.run_te(mpb.fix_hfield_phase)
+        ms = self.shared_te_solver()
+        for band in range(1, ms.num_bands + 1):
+            mpb.fix_hfield_phase(ms, band)
 
         def compare_eigenvectors(ref_fn, start, cols):
             with h5py.File(os.path.join(self.data_dir, ref_fn), "r") as f:
@@ -1638,26 +1599,29 @@ class TestModeSolver(ApproxComparisonTestCase):
         compare_eigenvectors("tutorial-te-eigenvectors-3-3.h5", 3, 3)
 
     def test_set_eigenvectors(self):
-        ms = self.init_solver()
+        ms = self.shared_te_solver()
+        all_ev = ms.get_eigenvectors(1, ms.num_bands)
+        self.addCleanup(ms.set_eigenvectors, all_ev, 1)
 
-        def set_H_to_zero_and_check(start, num_bands):
-            ev = ms.get_eigenvectors(start, num_bands)
-            self.assertNotEqual(np.count_nonzero(ev), 0)
-            zeros = np.zeros(ev.shape, dtype=np.complex128)
-            ms.set_eigenvectors(zeros, start)
-            new_ev = ms.get_eigenvectors(start, num_bands)
-            self.assertEqual(np.count_nonzero(new_ev), 0)
+        for start, num_bands in [(8, 1), (1, 8), (3, 3)]:
+            with self.subTest(start=start, num_bands=num_bands):
+                ev = ms.get_eigenvectors(start, num_bands)
+                self.assertNotEqual(np.count_nonzero(ev), 0)
+                zeros = np.zeros(ev.shape, dtype=np.complex128)
+                ms.set_eigenvectors(zeros, start)
+                new_ev = ms.get_eigenvectors(start, num_bands)
+                self.assertEqual(np.count_nonzero(new_ev), 0)
 
-        ms.run_te()
-        set_H_to_zero_and_check(8, 1)
-        ms.run_te()
-        set_H_to_zero_and_check(1, 8)
-        ms.run_te()
-        set_H_to_zero_and_check(3, 3)
+                # Restore the eigenvectors and check that they round-trip
+                ms.set_eigenvectors(all_ev, 1)
+                np.testing.assert_array_equal(
+                    ms.get_eigenvectors(1, ms.num_bands), all_ev
+                )
 
     def test_load_and_save_eigenvectors(self):
-        ms = self.init_solver()
-        ms.run_te()
+        ms = self.shared_te_solver()
+        all_ev = ms.get_eigenvectors(1, ms.num_bands)
+        self.addCleanup(ms.set_eigenvectors, all_ev, 1)
         fn = self.filename_prefix + ".h5"
 
         ev = ms.get_eigenvectors(8, 1)
@@ -1665,7 +1629,9 @@ class TestModeSolver(ApproxComparisonTestCase):
         ms.set_eigenvectors(zeros, 8)
         ms.save_eigenvectors(fn)
 
-        ms.run_te()
+        # Restore the (nonzero) eigenvectors before loading the saved ones.
+        ms.set_eigenvectors(all_ev, 1)
+        self.assertNotEqual(np.count_nonzero(ms.get_eigenvectors(8, 1)), 0)
         ms.load_eigenvectors(fn)
         new_ev = ms.get_eigenvectors(8, 1)
         self.assertEqual(np.count_nonzero(new_ev), 0)
@@ -2041,8 +2007,7 @@ class TestModeSolver(ApproxComparisonTestCase):
             self.check_freqs(expected_freqs, ms.all_freqs)
 
     def test_compute_integrals(self):
-        ms = self.init_solver()
-        ms.run_te()
+        ms = self.shared_te_solver()
 
         def f1(u, eps, r):
             return u * eps * r.dot(r)
@@ -2062,12 +2027,11 @@ class TestModeSolver(ApproxComparisonTestCase):
 
         field_integral = ms.compute_field_integral(f2)
         self.assertAlmostEqual(
-            field_integral, 02.0735366548785272e-18 - 3.0259168624899837e-6j
+            field_integral, 2.0735366548785272e-18 - 3.0259168624899837e-6j
         )
 
     def test_multiply_bloch_phase(self):
-        ms = self.init_solver()
-        ms.run_te()
+        ms = self.shared_te_solver()
 
         mpb.fix_efield_phase(ms, 8)
         efield = ms.get_efield(8, False)
@@ -2078,10 +2042,9 @@ class TestModeSolver(ApproxComparisonTestCase):
         self.check_fields_against_h5(ref_path, bloch_efield)
 
     def test_multiply_bloch_in_mpb_data(self):
-        ms = self.init_solver()
+        ms = self.shared_te_solver()
 
         # multilpy_bloch_phase happens in get_efield
-        ms.run_te()
         mpb.fix_efield_phase(ms, 8)
         efield = ms.get_efield(8)
         self.assertTrue(efield.bloch_phase)
@@ -2089,7 +2052,6 @@ class TestModeSolver(ApproxComparisonTestCase):
         result1 = md.convert(efield)
 
         # multiply_bloch_phase happens in MPBData
-        ms.run_te()
         mpb.fix_efield_phase(ms, 8)
         efield_no_bloch = ms.get_efield(8, False)
         self.assertFalse(efield_no_bloch.bloch_phase)
@@ -2099,13 +2061,12 @@ class TestModeSolver(ApproxComparisonTestCase):
         self.assertClose(result1, result2, epsilon=1e-4)
 
     def test_poynting(self):
-        ms = self.init_solver()
-
-        ms.run_te(mpb.output_at_kpoint(mp.Vector3(0.5, 0.5), mpb.output_poynting))
+        # The output_poynting band function is run by shared_te_solver.
+        self.shared_te_solver()
 
         ref_fn = "tutorial-flux.v.k11.b08.te.h5"
         ref_path = os.path.join(self.data_dir, ref_fn)
-        res_path = ref_fn.replace("tutorial", self.filename_prefix)
+        res_path = ref_fn.replace("tutorial", self.shared_te_prefix)
 
         self.compare_h5_files(ref_path, res_path)
 

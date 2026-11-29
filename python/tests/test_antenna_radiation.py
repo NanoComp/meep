@@ -9,7 +9,7 @@ import meep as mp
 
 class TestAntennaRadiation(ApproxComparisonTestCase):
     @classmethod
-    def setUp(cls):
+    def setUpClass(cls):
         cls.resolution = 100  # pixels/μm
 
         cls.h = 1.125  # height of point source above ground plane
@@ -30,8 +30,8 @@ class TestAntennaRadiation(ApproxComparisonTestCase):
                 nearfield_box,
                 mp.Vector3(r * math.sin(self.angles[n]), r * math.cos(self.angles[n])),
             )
-            E[n, :] = [np.conj(ff[j]) for j in range(3)]
-            H[n, :] = [ff[j + 3] for j in range(3)]
+            E[n, :] = np.conj(ff[:3])
+            H[n, :] = ff[3:6]
 
         Px = np.real(E[:, 1] * H[:, 2] - E[:, 2] * H[:, 1])  # Ey*Hz-Ez*Hy
         Py = np.real(E[:, 2] * H[:, 0] - E[:, 0] * H[:, 2])  # Ez*Hx-Ex*Hz
@@ -179,11 +179,7 @@ class TestAntennaRadiation(ApproxComparisonTestCase):
         Pr_pec = self.pec_ground_plane_radiation()
 
         k = 2 * np.pi / (self.wvl / self.n)  # wavevector in medium
-        Pr_theory = np.zeros(
-            self.npts,
-        )
-        for i, ang in enumerate(self.angles):
-            Pr_theory[i] = Pr_fsp[i] * 2 * np.sin(k * self.h * np.cos(ang))
+        Pr_theory = Pr_fsp * 2 * np.sin(k * self.h * np.cos(self.angles))
 
         Pr_pec_norm = Pr_pec / np.max(Pr_pec)
         Pr_theory_norm = (Pr_theory / max(Pr_theory)) ** 2
@@ -291,11 +287,7 @@ class TestAntennaRadiation(ApproxComparisonTestCase):
             )[0]
         )
 
-        print(
-            "flux:, {:.6f}, {:.6f}, {:.6f}".format(
-                near_flux, far_flux_circle, far_flux_square
-            )
-        )
+        print(f"flux:, {near_flux:6f}, {far_flux_circle:.6f}, {far_flux_square:.6f}")
 
         self.assertAlmostEqual(near_flux, far_flux_circle, places=2)
         self.assertAlmostEqual(far_flux_circle, far_flux_square, places=2)

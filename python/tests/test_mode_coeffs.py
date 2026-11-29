@@ -6,8 +6,28 @@ import meep as mp
 
 
 class TestModeCoeffs(unittest.TestCase):
-    def run_mode_coeffs(self, mode_num, kpoint_func, nf=1, resolution=15):
+    @classmethod
+    def setUpClass(cls):
+        # simulations of run_mode_coeffs, keyed by (mode_num, nf, resolution)
+        cls.waveguide_sims = {}
 
+    @classmethod
+    def tearDownClass(cls):
+        cls.waveguide_sims = None
+
+    def waveguide_sim(self, mode_num, nf, resolution):
+        """Returns (sim, mflux, mode_flux, source) after a run of a straight
+        waveguide excited in mode mode_num.
+
+        The run does not depend on the kpoint_func used afterwards for the
+        mode decomposition, so it is cached and reused for all of them.
+        """
+        key = (mode_num, nf, resolution)
+        if key not in self.waveguide_sims:
+            self.waveguide_sims[key] = self._run_waveguide_sim(*key)
+        return self.waveguide_sims[key]
+
+    def _run_waveguide_sim(self, mode_num, nf, resolution):
         w = 1  # width of waveguide
         L = 10  # length of waveguide
 
@@ -69,8 +89,12 @@ class TestModeCoeffs(unittest.TestCase):
             mp.FluxRegion(center=mp.Vector3(xm, 0), size=mp.Vector3(0, sy - 2 * dpml)),
         )
 
-        # sim.run(until_after_sources=mp.stop_when_fields_decayed(50, mp.Ez, mp.Vector3(-0.5*sx+dpml,0), 1e-10))
         sim.run(until_after_sources=100)
+
+        return sim, mflux, mode_flux, source
+
+    def run_mode_coeffs(self, mode_num, kpoint_func, nf=1, resolution=15):
+        sim, mflux, mode_flux, source = self.waveguide_sim(mode_num, nf, resolution)
 
         ##################################################
         # If the number of analysis frequencies is >1, we
@@ -88,10 +112,8 @@ class TestModeCoeffs(unittest.TestCase):
             power_expected = [source.eig_power(f) for f in freqs]
             return freqs, power_expected, power_observed
 
-        modes_to_check = [
-            1,
-            2,
-        ]  # indices of modes for which to compute expansion coefficients
+        # indices of modes for which to compute expansion coefficients
+        modes_to_check = [1, 2]
         res = sim.get_eigenmode_coefficients(
             mflux, modes_to_check, kpoint_func=kpoint_func
         )
@@ -104,34 +126,30 @@ class TestModeCoeffs(unittest.TestCase):
         self.assertAlmostEqual(res.cscale[1], 0.50096888, places=5)
         mode_power = mp.get_fluxes(mode_flux)[0]
 
-        TestPassed = True
         TOLERANCE = 5.0e-3
-        c0 = res.alpha[
-            mode_num - 1, 0, 0
-        ]  # coefficient of forward-traveling wave for mode #mode_num
-        for nm in range(1, len(modes_to_check) + 1):
+        # coefficient of forward-traveling wave for mode #mode_num
+        c0 = res.alpha[mode_num - 1, 0, 0]
+
+        # test 1: coefficient of excited mode >> coeffs of all other modes
+        for nm in modes_to_check:
             if nm != mode_num:
                 cfrel = np.abs(res.alpha[nm - 1, 0, 0]) / np.abs(c0)
                 cbrel = np.abs(res.alpha[nm - 1, 0, 1]) / np.abs(c0)
-                if cfrel > TOLERANCE or cbrel > TOLERANCE:
-                    TestPassed = False
+                self.assertLessEqual(cfrel, TOLERANCE, msg=f"mode {nm} (forward)")
+                self.assertLessEqual(cbrel, TOLERANCE, msg=f"mode {nm} (backward)")
 
-        self.sim = sim
-
-        # test 1: coefficient of excited mode >> coeffs of all other modes
-        self.assertTrue(TestPassed, msg=f"cfrel: {cfrel}, cbrel: {cbrel}")
-        # test 2: |mode coeff|^2 = power
+        # test 2: |mode_coeff|^2 = power
         self.assertAlmostEqual(mode_power / abs(c0**2), 1.0, places=1)
 
-        return res
+        return sim, res
 
     def test_modes(self):
         self.run_mode_coeffs(1, None)
-        res = self.run_mode_coeffs(2, None)
+        sim, res = self.run_mode_coeffs(2, None)
 
         # Test mp.get_eigenmode and EigenmodeData
         vol = mp.Volume(center=mp.Vector3(5), size=mp.Vector3(y=7))
-        emdata = self.sim.get_eigenmode(0.2, mp.X, vol, 2, mp.Vector3())
+        emdata = sim.get_eigenmode(0.2, mp.X, vol, 2, mp.Vector3())
         self.assertEqual(emdata.freq, 0.2)
         self.assertEqual(emdata.band_num, 2)
         self.assertTrue(emdata.kdom.close(res.kdom[1]))
@@ -156,7 +174,6 @@ class TestModeCoeffs(unittest.TestCase):
 
     def test_eigensource_normalization(self):
         f, p_exp, p_obs = self.run_mode_coeffs(1, None, nf=51, resolution=15)
-        # self.assertAlmostEqual(max(p_exp),max(p_obs),places=1)
         max_exp, max_obs = max(p_exp), max(p_obs)
         self.assertLess(abs(max_exp - max_obs), 0.5 * max(abs(max_exp), abs(max_obs)))
 
