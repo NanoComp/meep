@@ -783,7 +783,8 @@ class TestSimulation(unittest.TestCase):
         whole_pixels = mp.Vector3(1 / resolution, 0)
         shifted = ez_at_probe(center, center)
         centered = ez_at_probe(mp.Vector3(), center - whole_pixels)
-        self.assertAlmostEqual(shifted, centered, places=12)
+        # was 14% off before the fix; also loose enough for single precision
+        self.assertLess(abs(shifted - centered), 1e-4 * abs(centered))
 
     def test_timing_data(self):
         resolution = 20
