@@ -295,19 +295,29 @@ PyObject *py_do_harminv(PyObject *vals, double dt, double f_min, double f_max, i
                      double err_thresh, double rel_amp_thresh, double amp_thresh) {
     // Return value: New reference
 
+    // Accept any sequence of numbers (list, tuple, NumPy array, ...).
+    PyObject *seq = PySequence_Fast(vals, "py_do_harminv: vals must be a sequence of numbers");
+    if (!seq) return NULL;
+
+    Py_ssize_t n = PySequence_Fast_GET_SIZE(seq);
+    std::complex<double> *items = new std::complex<double>[n];
+
+    for(Py_ssize_t i = 0; i < n; i++) {
+        Py_complex py_c = PyComplex_AsCComplex(PySequence_Fast_GET_ITEM(seq, i));
+        if (py_c.real == -1.0 && PyErr_Occurred()) {
+            delete[] items;
+            Py_DECREF(seq);
+            return NULL;
+        }
+        std::complex<double> c(py_c.real, py_c.imag);
+        items[i] = c;
+    }
+    Py_DECREF(seq);
+
     std::complex<double> *amp = new std::complex<double>[maxbands];
     double *freq_re = new double[maxbands];
     double *freq_im = new double[maxbands];
     double *freq_err = new double[maxbands];
-
-    Py_ssize_t n = PyList_Size(vals);
-    std::complex<double> *items = new std::complex<double>[n];
-
-    for(int i = 0; i < n; i++) {
-        Py_complex py_c = PyComplex_AsCComplex(PyList_GetItem(vals, i));
-        std::complex<double> c(py_c.real, py_c.imag);
-        items[i] = c;
-    }
 
     maxbands = do_harminv(items, n, dt, f_min, f_max, maxbands, amp,
                           freq_re, freq_im, freq_err, spectral_density, Q_thresh,
