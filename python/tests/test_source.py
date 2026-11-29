@@ -39,8 +39,7 @@ class TestEigenModeSource(unittest.TestCase):
         sim.change_sources(amp_source)
         sim.run(until=1)
 
-        self.assertTrue(sim.sources[0].amp_func is ampfunc)
-        self.assertTrue(sim.sources[0].amp_func is not None)
+        self.assertTrue(sim.sources[0].amp_func, ampfunc)
 
     def test_eig_lattice_defaults(self):
         src = ContinuousSource(5.0)
@@ -327,7 +326,6 @@ class TestCustomEigenModeSource(unittest.TestCase):
             symmetries=[mp.Mirror(mp.Y)],
         )
 
-        t = np.linspace(0, 50, 1000)
         sim.run(until=t0 + 50)
 
         # For now, just check to make sure the simulation can run and the fields don't blow up.

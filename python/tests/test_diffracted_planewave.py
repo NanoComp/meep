@@ -14,7 +14,7 @@ import meep as mp
 
 class TestDiffractedPlanewave(unittest.TestCase):
     @classmethod
-    def setUp(cls):
+    def setUpClass(cls):
         cls.resolution = 50  # pixels/um
         cls.dpml = 1.0  # PML thickness
         cls.dsub = 3.0  # substrate thickness
@@ -133,9 +133,9 @@ class TestDiffractedPlanewave(unittest.TestCase):
 
             err = abs(tran_ref - tran_dp) / tran_ref
             print(
-                "tran:, {:2d} (band), {:2d} (order), "
-                "{:10.8f} (band num.), {:10.8f} (diff. pw.), "
-                "{:10.8f} (error)".format(band, order, tran_ref, tran_dp, err)
+                f"tran:, {band:2d} (band), {order:2d} (order), "
+                f"{tran_ref:10.8f} (band num.), {tran_dp:10.8f} (diff. pw.), "
+                f"{err:10.8f} (error)"
             )
 
             self.assertAlmostEqual(vg_ref, vg_dp, places=4)
@@ -149,14 +149,10 @@ class TestDiffractedPlanewave(unittest.TestCase):
                 self.assertAlmostEqual(kdom_ref.y, kdom_dp.y, places=5)
                 self.assertAlmostEqual(kdom_ref.z, kdom_dp.z, places=5)
 
-        print("PASSED.")
-
     def test_diffracted_planewave(self):
-        self.run_binary_grating_diffraction(2.6, 0.4, 0.6, 0)
-        self.run_binary_grating_diffraction(2.6, 0.4, 0.6, 13.4)
-
-        # self.run_binary_grating_diffraction(10.0,0.5,0.5,0)
-        # self.run_binary_grating_diffraction(10.0,0.5,0.5,10.7)
+        for theta in (0, 13.4):
+            with self.subTest(theta=theta):
+                self.run_binary_grating_diffraction(2.6, 0.4, 0.6, theta)
 
 
 if __name__ == "__main__":

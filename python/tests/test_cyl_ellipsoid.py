@@ -50,8 +50,8 @@ class TestCylEllipsoid(unittest.TestCase):
 
         def print_stuff(sim_obj):
             v = mp.Vector3(4.13, 3.75, 0)
-            p = self.sim.get_field_point(self.src_cmpt, v)
-            print(f"t, Ez: {self.sim.round_time()} {p.real}+{p.imag}i")
+            p = sim_obj.get_field_point(self.src_cmpt, v)
+            print(f"t, Ez: {sim_obj.round_time()} {p.real}+{p.imag}i")
 
         self.print_stuff = print_stuff
 
@@ -59,7 +59,6 @@ class TestCylEllipsoid(unittest.TestCase):
 
         self.sim.run(
             mp.at_beginning(mp.output_epsilon),
-            mp.at_every(0.25, self.print_stuff),
             mp.at_end(self.print_stuff),
             mp.at_end(mp.output_efield_z),
             until=23,
@@ -67,9 +66,12 @@ class TestCylEllipsoid(unittest.TestCase):
 
         ref_out_field = self.ref_Ez if self.src_cmpt == mp.Ez else self.ref_Hz
         out_field = self.sim.fields.get_field(self.src_cmpt, mp.vec(4.13, 3.75)).real
-        diff = abs(out_field - ref_out_field)
-
-        self.assertTrue(abs(diff) <= 0.05 * abs(ref_out_field), "Field output differs")
+        self.assertAlmostEqual(
+            out_field,
+            ref_out_field,
+            delta=0.05 * abs(ref_out_field),
+            msg="Field output differs",
+        )
 
     def test_ez_field(self):
 

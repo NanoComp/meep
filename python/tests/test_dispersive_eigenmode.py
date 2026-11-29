@@ -4,6 +4,7 @@
 #  * check materials with off diagonal components
 #  * check magnetic profiles
 #  * once imaginary component is supported, check that
+import copy
 import os
 import unittest
 
@@ -54,10 +55,12 @@ class TestDispersiveEigenmode(ApproxComparisonTestCase):
         N = chi1inv.size
         n = np.sqrt(N / np.sum(chi1inv))
 
+        # The medium is uniform (and eps_averaging=False), so a small, coarse
+        # cell gives the same epsilon as a large, fine one.
         sim = mp.Simulation(
-            cell_size=mp.Vector3(2, 2, 2),
+            cell_size=mp.Vector3(1, 1, 1),
             default_material=material,
-            resolution=20,
+            resolution=10,
             eps_averaging=False,
         )
         sim.use_output_directory(self.temp_dir)
@@ -79,6 +82,29 @@ class TestDispersiveEigenmode(ApproxComparisonTestCase):
             n_h5 = np.sqrt(np.max(mp.complexarray(f["eps.r"][()], f["eps.i"][()])))
         self.assertAlmostEqual(n, n_h5, places=4)
 
+    @staticmethod
+    def dispersive_materials():
+        """Yields (name, material, frequency) for each material to check, at
+        both ends of its valid frequency range."""
+        from meep.materials import Ag, Au, LiNbO3, Si
+
+        # the rotated copy keeps the valid_freq_range of LiNbO3
+        rotLiNbO3 = copy.deepcopy(LiNbO3)
+        rotLiNbO3.rotate(mp.Vector3(1, 1, 1), np.radians(34))
+
+        for name, material in [
+            ("Si", Si),
+            ("Ag", Ag),
+            ("Au", Au),
+            ("LiNbO3", LiNbO3),
+            ("rotated LiNbO3", rotLiNbO3),
+        ]:
+            for frequency in (
+                material.valid_freq_range.min,
+                material.valid_freq_range.max,
+            ):
+                yield name, material, frequency
+
     # ----------------------------------------- #
     # ----------- Test Routines --------------- #
     # ----------------------------------------- #
@@ -86,78 +112,16 @@ class TestDispersiveEigenmode(ApproxComparisonTestCase):
         # Checks the newly implemented get_chi1inv routines within the
         # fields and structure classes by comparing their output to the
         # python epsilon output.
-
-        from meep.materials import Ag, Au, LiNbO3, Si
-
-        # Check Silicon
-        w0 = Si.valid_freq_range.min
-        w1 = Si.valid_freq_range.max
-        self.call_chi1(Si, w0)
-        self.call_chi1(Si, w1)
-
-        # Check Silver
-        w0 = Ag.valid_freq_range.min
-        w1 = Ag.valid_freq_range.max
-        self.call_chi1(Ag, w0)
-        self.call_chi1(Ag, w1)
-
-        # Check Gold
-        w0 = Au.valid_freq_range.min
-        w1 = Au.valid_freq_range.max
-        self.call_chi1(Au, w0)
-        self.call_chi1(Au, w1)
-
-        # Check Lithium Niobate (X,X)
-        w0 = LiNbO3.valid_freq_range.min
-        w1 = LiNbO3.valid_freq_range.max
-        self.call_chi1(LiNbO3, w0)
-        self.call_chi1(LiNbO3, w1)
-
-        # Now let's rotate LN
-        import copy
-
-        rotLiNbO3 = copy.deepcopy(LiNbO3)
-        rotLiNbO3.rotate(mp.Vector3(1, 1, 1), np.radians(34))
-        self.call_chi1(rotLiNbO3, w0)
-        self.call_chi1(rotLiNbO3, w1)
+        for name, material, frequency in self.dispersive_materials():
+            with self.subTest(material=name, frequency=frequency):
+                self.call_chi1(material, frequency)
 
     def test_get_with_dispersion(self):
         # Checks the get_array_slice and output_fields method
         # with dispersive materials.
-
-        from meep.materials import Ag, Au, LiNbO3, Si
-
-        # Check Silicon
-        w0 = Si.valid_freq_range.min
-        w1 = Si.valid_freq_range.max
-        self.verify_output_and_slice(Si, w0)
-        self.verify_output_and_slice(Si, w1)
-
-        # Check Silver
-        w0 = Ag.valid_freq_range.min
-        w1 = Ag.valid_freq_range.max
-        self.verify_output_and_slice(Ag, w0)
-        self.verify_output_and_slice(Ag, w1)
-
-        # Check Gold
-        w0 = Au.valid_freq_range.min
-        w1 = Au.valid_freq_range.max
-        self.verify_output_and_slice(Au, w0)
-        self.verify_output_and_slice(Au, w1)
-
-        # Check Lithium Niobate
-        w0 = LiNbO3.valid_freq_range.min
-        w1 = LiNbO3.valid_freq_range.max
-        self.verify_output_and_slice(LiNbO3, w0)
-        self.verify_output_and_slice(LiNbO3, w1)
-
-        # Now let's rotate LN
-        import copy
-
-        rotLiNbO3 = copy.deepcopy(LiNbO3)
-        rotLiNbO3.rotate(mp.Vector3(1, 1, 1), np.radians(34))
-        self.verify_output_and_slice(rotLiNbO3, w0)
-        self.verify_output_and_slice(rotLiNbO3, w1)
+        for name, material, frequency in self.dispersive_materials():
+            with self.subTest(material=name, frequency=frequency):
+                self.verify_output_and_slice(material, frequency)
 
 
 if __name__ == "__main__":

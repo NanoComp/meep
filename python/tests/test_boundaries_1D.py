@@ -11,7 +11,7 @@ import numpy as np
 
 class TestBoundaries1D(unittest.TestCase):
     @classmethod
-    def setUp(cls):
+    def setUpClass(cls):
         cls.resolution_um = 100
         cls.pml_um = 1.0
         cls.bulk_um = 10.0
