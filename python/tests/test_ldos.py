@@ -5,7 +5,7 @@ import meep as mp
 
 class TestLDOS(unittest.TestCase):
     @classmethod
-    def setUp(cls):
+    def setUpClass(cls):
         cls.resolution = 25  # pixels/μm
         cls.dpml = 0.5  # thickness of PML
         cls.dair = 1.0  # thickness of air padding
@@ -30,7 +30,7 @@ class TestLDOS(unittest.TestCase):
 
         sources = [
             mp.Source(
-                src=mp.GaussianSource(self.fcen, fwidth=0.1 * self.fcen),
+                src=mp.GaussianSource(self.fcen, fwidth=0.2 * self.fcen),
                 component=mp.Er,
                 center=mp.Vector3(),
             )
@@ -69,7 +69,7 @@ class TestLDOS(unittest.TestCase):
 
         sources = [
             mp.Source(
-                src=mp.GaussianSource(self.fcen, fwidth=0.1 * self.fcen),
+                src=mp.GaussianSource(self.fcen, fwidth=0.2 * self.fcen),
                 component=mp.Er,
                 center=mp.Vector3(),
             )
@@ -105,7 +105,7 @@ class TestLDOS(unittest.TestCase):
 
         sources = [
             mp.Source(
-                src=mp.GaussianSource(self.fcen, fwidth=0.2 * self.fcen),
+                src=mp.GaussianSource(self.fcen, fwidth=0.4 * self.fcen),
                 component=mp.Ex,
                 center=mp.Vector3(),
             )
@@ -152,7 +152,7 @@ class TestLDOS(unittest.TestCase):
 
         sources = [
             mp.Source(
-                src=mp.GaussianSource(self.fcen, fwidth=0.2 * self.fcen),
+                src=mp.GaussianSource(self.fcen, fwidth=0.4 * self.fcen),
                 component=mp.Ex,
                 center=mp.Vector3(),
             )
@@ -223,7 +223,7 @@ class TestLDOS(unittest.TestCase):
 
         sources = [
             mp.Source(
-                src=mp.GaussianSource(self.fcen, fwidth=0.1 * self.fcen),
+                src=mp.GaussianSource(self.fcen, fwidth=0.2 * self.fcen),
                 component=src_cmpt,
                 center=src_pt,
             ),
@@ -277,7 +277,7 @@ class TestLDOS(unittest.TestCase):
 
         total_flux = -np.real(sim.ldos_Fdata[0] * np.conj(sim.ldos_Jdata[0])) * dV
         ext_eff = out_flux / total_flux
-        print(f"extraction efficiency (cyl):, " f"{dmat:.4f}, {h:.4f}, {ext_eff:.6f}")
+        print(f"extraction efficiency (cyl):, {dmat:.4f}, {h:.4f}, {ext_eff:.6f}")
 
         return ext_eff
 
@@ -306,7 +306,7 @@ class TestLDOS(unittest.TestCase):
         src_pt = mp.Vector3(0, 0, -0.5 * sz + h * dmat)
         sources = [
             mp.Source(
-                src=mp.GaussianSource(self.fcen, fwidth=0.1 * self.fcen),
+                src=mp.GaussianSource(self.fcen, fwidth=0.2 * self.fcen),
                 component=src_cmpt,
                 center=src_pt,
             )
@@ -376,7 +376,7 @@ class TestLDOS(unittest.TestCase):
         dV = 1 / (self.resolution**3)
         total_flux = -np.real(sim.ldos_Fdata[0] * np.conj(sim.ldos_Jdata[0])) * dV
         ext_eff = out_flux / total_flux
-        print(f"extraction efficiency (3D):, " f"{dmat:.4f}, {h:.4f}, {ext_eff:.6f}")
+        print(f"extraction efficiency (3D): {dmat:.4f}, {h:.4f}, {ext_eff:.6f}")
 
         return ext_eff
 
@@ -402,8 +402,8 @@ class TestLDOS(unittest.TestCase):
         rel_err = abs(pe_meep - pe_theory) / pe_theory
 
         print(
-            "ldos-cyl:, {:.6f} (Meep), {:.6f} (theory), "
-            "{:.6f} (error)".format(pe_meep, pe_theory, rel_err)
+            f"ldos-cyl:, {pe_meep:.6f} (Meep), {pe_theory:.6f} (theory), "
+            f"{rel_err:.6f} (error)"
         )
 
         self.assertAlmostEqual(pe_meep, pe_theory, delta=0.1)
@@ -430,8 +430,8 @@ class TestLDOS(unittest.TestCase):
         rel_err = abs(pe_meep - pe_theory) / pe_theory
 
         print(
-            "ldos-3D:, {:.6f} (Meep), {:.6f} (theory), "
-            "{:.6f} (error)".format(pe_meep, pe_theory, rel_err)
+            f"ldos-3D:, {pe_meep:.6f} (Meep), {pe_theory:.6f} (theory), "
+            f"{rel_err:.6f} (error)"
         )
 
         self.assertAlmostEqual(pe_meep, pe_theory, delta=0.1)

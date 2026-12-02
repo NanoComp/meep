@@ -19,12 +19,18 @@ class TestFieldFunctions(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp_dir = mp.make_output_directory()
+        # test_integrate_field_function and test_max_abs_field_function only
+        # read from the fields of this run, so they share it.
+        cls.sim = cls.init()
+        cls.sim.use_output_directory(cls.temp_dir)
+        cls.sim.run(until=200)
 
     @classmethod
     def tearDownClass(cls):
         mp.delete_directory(cls.temp_dir)
 
-    def init(self):
+    @staticmethod
+    def init():
         resolution = 20
 
         cell = mp.Vector3(10, 10, 0)
@@ -87,10 +93,7 @@ class TestFieldFunctions(unittest.TestCase):
         )
 
     def test_integrate_field_function(self):
-        sim = self.init()
-        sim.use_output_directory(self.temp_dir)
-        sim.run(until=200)
-
+        sim = self.sim
         res1 = sim.integrate_field_function(self.cs, f)
         res2 = sim.integrate_field_function(self.cs, f, self.vol)
 
@@ -111,11 +114,7 @@ class TestFieldFunctions(unittest.TestCase):
         self.assertAlmostEqual(res1, 0.17158099566244897, places=places)
 
     def test_max_abs_field_function(self):
-        sim = self.init()
-        sim.run(until=200)
-
-        self.cs = [mp.Ex, mp.Hz, mp.Dielectric]
-        res = sim.max_abs_field_function(self.cs, f, self.vol)
+        res = self.sim.max_abs_field_function(self.cs, f, self.vol)
         self.assertAlmostEqual(res, 0.27593732304637586)
 
 

@@ -104,17 +104,18 @@ class TestGetPoint(unittest.TestCase):
 
         x = np.linspace(-0.865692, 2.692867, 29)
         places = 5 if mp.is_single_precision() else 10
-        for j in range(x.size):
-            self.assertAlmostEqual(
-                np.real(sim.get_field_point(mp.Ez, mp.Vector3(x[j], -0.394862))),
-                ez_ref[j],
-                places=places,
-            )
-            self.assertAlmostEqual(
-                sim.get_epsilon_point(mp.Vector3(x[j], 2.967158)),
-                eps_ref[j],
-                places=places,
-            )
+        for xj, ez, eps in zip(x, ez_ref, eps_ref):
+            with self.subTest(x=xj):
+                self.assertAlmostEqual(
+                    np.real(sim.get_field_point(mp.Ez, mp.Vector3(xj, -0.394862))),
+                    ez,
+                    places=places,
+                )
+                self.assertAlmostEqual(
+                    sim.get_epsilon_point(mp.Vector3(xj, 2.967158)),
+                    eps,
+                    places=places,
+                )
 
 
 if __name__ == "__main__":

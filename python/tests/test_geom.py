@@ -30,6 +30,7 @@ class TestGeom(unittest.TestCase):
             mp.Sphere(rad, center=mp.Vector3(x=1)),
         ]
 
+        self.assertEqual(len(res), len(expected))
         for r, e in zip(res, expected):
             self.assertEqual(r.center, e.center)
 
@@ -46,6 +47,7 @@ class TestGeom(unittest.TestCase):
             mp.Sphere(rad, center=mp.Vector3(1, 1, 1)),
         ]
 
+        self.assertEqual(len(res), len(expected))
         for r, e in zip(res, expected):
             self.assertEqual(r.center, e.center)
 
@@ -68,6 +70,7 @@ class TestGeom(unittest.TestCase):
             mp.Cylinder(rad, center=mp.Vector3(2, 2, 2)),
             mp.Cylinder(rad, center=mp.Vector3(1, 1, 1)),
         ]
+        self.assertEqual(len(res), len(expected))
         for r, e in zip(res, expected):
             self.assertEqual(r.center, e.center)
 
@@ -95,6 +98,7 @@ class TestGeom(unittest.TestCase):
             mp.Cylinder(0.2, material=med, center=mp.Vector3(y=-3.0)),
         ]
 
+        self.assertEqual(len(geometry), len(expected))
         for exp, res in zip(expected, geometry):
             self.assertEqual(exp.center, res.center)
             self.assertEqual(exp.radius, res.radius)
@@ -136,25 +140,22 @@ class TestSphere(unittest.TestCase):
         gm.Sphere(radius=0.0)
         gm.Sphere(radius=1.0)
 
-        with self.assertRaises(ValueError) as ctx:
+        with self.assertRaisesRegex(ValueError, "Got -1"):
             gm.Sphere(radius=-1)
-            self.assertIn("Got -1", ctx.exception)
 
     def test_non_neg_radius_setter(self):
         s = gm.Sphere(radius=0.0)
         s.radius = 1.0
 
-        with self.assertRaises(ValueError) as ctx:
+        with self.assertRaisesRegex(ValueError, "Got -1.0"):
             s.radius = -1.0
-            self.assertIn("Got -1.0", ctx.exception)
 
     def test_contains_point(self):
         s = gm.Sphere(center=zeros(), radius=2.0)
         point = ones()
-        self.assertTrue(point in s)
-        self.assertTrue(mp.is_point_in_periodic_object(mp.Vector3(), s))
         self.assertIn(point, s)
-        self.assertFalse(gm.Vector3(10, 10, 10) in s)
+        self.assertTrue(mp.is_point_in_periodic_object(mp.Vector3(), s))
+        self.assertNotIn(gm.Vector3(10, 10, 10), s)
 
     def test_shift(self):
         s = gm.Sphere(center=zeros(), radius=2.0)
@@ -194,17 +195,15 @@ class TestCylinder(unittest.TestCase):
         gm.Cylinder(radius=1.0, height=0.0)
         gm.Cylinder(radius=1.0, height=1.0)
 
-        with self.assertRaises(ValueError) as ctx:
+        with self.assertRaisesRegex(ValueError, "Got -1"):
             gm.Cylinder(radius=1.0, height=-1)
-            self.assertIn("Got -1", ctx.exception)
 
     def test_non_neg_height_setter(self):
         s = gm.Cylinder(radius=1.0, height=0.0)
         s.height = 1.0
 
-        with self.assertRaises(ValueError) as ctx:
+        with self.assertRaisesRegex(ValueError, "Got -1.0"):
             s.height = -1.0
-            self.assertIn("Got -1.0", ctx.exception)
 
     def test_contains_point(self):
         c = gm.Cylinder(center=zeros(), radius=2.0, height=4.0)
@@ -224,8 +223,6 @@ class TestCylinder(unittest.TestCase):
 
 class TestWedge(unittest.TestCase):
     def test_default_properties(self):
-        import math
-
         w = gm.Wedge(center=zeros(), radius=2.0, height=4.0, axis=gm.Vector3(0, 0, 1))
         self.assertEqual(w.wedge_angle, 8 * math.atan(1))
 
@@ -459,7 +456,7 @@ class TestVector3(unittest.TestCase):
         v = gm.Vector3(10, 10, 10)
         res = np.add(v, np.array([10, 10, 10]))
 
-        self.assertTrue(type(res) is np.ndarray)
+        self.assertIs(type(res), np.ndarray)
         np.testing.assert_array_equal(np.array([20, 20, 20]), res)
 
     def test_cross(self):
