@@ -54,7 +54,7 @@ class TestVerbosity(unittest.TestCase):
         # reports the level the way the helpers do.
         self.assertEqual(v1, 1)
         self.assertFalse(v1 == 2, f"{v1!r} should not equal 2")
-        self.assertFalse(v1 > 1, f"f{v1!r} should not be greater than 1")
+        self.assertFalse(v1 > 1, f"{v1!r} should not be greater than 1")
         self.assertLess(v1, 3)
         self.assertFalse(v1 >= 2, f"{v1!r} should not be >= 2")
         self.assertTrue(v1 <= 1)

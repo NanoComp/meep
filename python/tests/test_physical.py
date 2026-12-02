@@ -43,10 +43,8 @@ class TestPhysical(unittest.TestCase):
         ratio = abs(amp1) / abs(amp2)
         ratio = ratio**2  # in 2d, decay is ~1/sqrt(r), so square to get 1/r
 
-        fail_fmt = "Failed: amp1 = ({}, {}), amp2 = ({}, {})\nabs(amp1/amp2){} = {}, too far from 2.0"
-        fail_msg = fail_fmt.format(amp1.real, amp1, amp2.real, amp2, "^2", ratio)
-
-        self.assertTrue(ratio <= 2.12 and ratio >= 1.88, fail_msg)
+        fail_msg = f"amp1 = {amp1}, amp2 = {amp2}, abs(amp1/amp2)^2 = {ratio}"
+        self.assertAlmostEqual(ratio, 2.0, delta=0.12, msg=fail_msg)
 
 
 if __name__ == "__main__":

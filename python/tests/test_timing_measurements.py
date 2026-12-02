@@ -1,4 +1,3 @@
-import time
 import unittest
 
 import meep as mp
@@ -12,7 +11,6 @@ class TimingTest(unittest.TestCase):
             cell_size=mp.Vector3(2, 2, 2),
             resolution=20,
         )
-        time_start = time.time()
         sim.run(until=5)
         timing_measurements = timing.MeepTimingMeasurements.new_from_simulation(sim)
 

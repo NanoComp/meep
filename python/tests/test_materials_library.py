@@ -75,12 +75,9 @@ class TestMaterialsLibrary(unittest.TestCase):
         # lossless across the visible with n(550 nm) ≈ 1.3837.
         self.assertAlmostEqual(MgF2.epsilon(1 / 0.55)[0][0], (1.3837) ** 2, places=2)
 
-        try:
-            Ag.epsilon(1 / 0.2)[0][0]
-        except ValueError:
-            pass
-        else:
-            raise AssertionError("Ag is not defined at a wavelength of 0.2 μm")
+        # Ag is not defined at a wavelength of 0.2 μm
+        with self.assertRaises(ValueError):
+            Ag.epsilon(1 / 0.2)
 
     def test_registry(self):
         # every entry of the registry is an mp.Medium, and lookups by name

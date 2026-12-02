@@ -22,12 +22,10 @@ class TestMediumEvaluations(unittest.TestCase):
         self.assertAlmostEqual(np.real(np.sqrt(eps[0, 0])), 2.0508, places=4)
 
         # Check numpy arrays
-        try:
-            w0 = Si.valid_freq_range.min
-            w1 = Si.valid_freq_range.max
-            eps = Si.epsilon(np.linspace(w0, w1, 100))
-        except ExceptionType:
-            self.fail("myFunc() raised ExceptionType unexpectedly!")
+        w0 = Si.valid_freq_range.min
+        w1 = Si.valid_freq_range.max
+        eps = Si.epsilon(np.linspace(w0, w1, 100))
+        self.assertEqual(eps.shape, (100, 3, 3))
 
         # Check that regions outside of domain don't work
         self.assertRaises(ValueError, LiNbO3.epsilon, -1.0)

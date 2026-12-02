@@ -13,11 +13,6 @@ class TestRing(ApproxComparisonTestCase):
     def setUpClass(cls):
         cls.temp_dir = mp.make_output_directory()
 
-    @classmethod
-    def tearDownClass(cls):
-        mp.delete_directory(cls.temp_dir)
-
-    def init(self):
         n = 3.4
         w = 1
         r = 1
@@ -36,7 +31,7 @@ class TestRing(ApproxComparisonTestCase):
 
         src = mp.Source(mp.GaussianSource(fcen, fwidth=df), mp.Ez, mp.Vector3(r + 0.1))
 
-        self.sim = mp.Simulation(
+        cls.sim = mp.Simulation(
             cell_size=mp.Vector3(sxy, sxy),
             geometry=[c1, c2],
             sources=[src],
@@ -45,21 +40,26 @@ class TestRing(ApproxComparisonTestCase):
             boundary_layers=[mp.PML(dpml)],
         )
 
-        self.sim.use_output_directory(self.temp_dir)
-        self.h = mp.Harminv(mp.Ez, mp.Vector3(r + 0.1), fcen, df)
-        self.p = mp.PadeDFT(
+        cls.sim.use_output_directory(cls.temp_dir)
+        cls.h = mp.Harminv(mp.Ez, mp.Vector3(r + 0.1), fcen, df)
+        cls.p = mp.PadeDFT(
             c=mp.Ez, center=mp.Vector3(r + 0.1), size=mp.Vector3(), sampling_interval=4
         )
 
-    def test_harminv(self):
-        self.init()
-
-        self.sim.run(
+        # A single run is shared by all tests: the step functions (Harminv,
+        # PadeDFT, output_epsilon) only record data and do not affect the fields.
+        cls.sim.run(
             mp.at_beginning(mp.output_epsilon),
-            mp.after_sources(self.h),
+            cls.p,
+            mp.after_sources(cls.h),
             until_after_sources=300,
         )
 
+    @classmethod
+    def tearDownClass(cls):
+        mp.delete_directory(cls.temp_dir)
+
+    def test_harminv(self):
         m1 = self.h.modes[0]
 
         # Harminv fits frequency more reliably than decay constant and amplitude.  Use
@@ -79,14 +79,6 @@ class TestRing(ApproxComparisonTestCase):
         self.assertAlmostEqual(fp, -0.08185972142450348, places=places)
 
     def test_pade(self):
-        self.init()
-
-        self.sim.run(
-            self.p,
-            mp.after_sources(self.h),
-            until_after_sources=300,
-        )
-
         freqs = np.linspace(
             self.h.fcen - self.h.df / 2, self.h.fcen + self.h.df / 2, 1000
         )

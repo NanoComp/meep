@@ -39,7 +39,7 @@ class TestEigenModeSource(unittest.TestCase):
         sim.change_sources(amp_source)
         sim.run(until=1)
 
-        self.assertTrue(sim.sources[0].amp_func, ampfunc)
+        self.assertIs(sim.sources[0].amp_func, ampfunc)
 
     def test_eig_lattice_defaults(self):
         src = ContinuousSource(5.0)
