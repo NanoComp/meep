@@ -745,6 +745,45 @@ class TestSimulation(unittest.TestCase):
 
         self.assertAlmostEqual(result[0], -0.0599602798684155)
 
+    def test_subpixel_geometry_center(self):
+        """A geometry_center that is not a multiple of the grid spacing must
+        keep the Yee lattice intact (issue #3345): the cell is shifted by the
+        center rounded to whole pixels, so the result must match a centered
+        cell with the device placed at the leftover sub-pixel offset."""
+        resolution = 20
+
+        def ez_at_probe(geometry_center, offset):
+            sim = mp.Simulation(
+                resolution=resolution,
+                cell_size=mp.Vector3(6, 6),
+                boundary_layers=[mp.PML(1)],
+                geometry_center=geometry_center,
+                sources=[
+                    mp.Source(
+                        mp.GaussianSource(0.15, fwidth=0.1),
+                        component=mp.Ez,
+                        center=offset,
+                    )
+                ],
+                geometry=[
+                    mp.Block(
+                        center=offset,
+                        size=mp.Vector3(mp.inf, 1.5, mp.inf),
+                        material=mp.Medium(epsilon=12),
+                    )
+                ],
+            )
+            sim.run(until=30)
+            return sim.get_field_point(mp.Ez, offset + mp.Vector3(1.3, 0.4))
+
+        # 0.6 and -0.4 pixels: whole-pixel part (1, 0), sub-pixel part (-0.4, -0.4)
+        center = mp.Vector3(0.03, -0.02)
+        whole_pixels = mp.Vector3(1 / resolution, 0)
+        shifted = ez_at_probe(center, center)
+        centered = ez_at_probe(mp.Vector3(), center - whole_pixels)
+        # was 14% off before the fix; also loose enough for single precision
+        self.assertLess(abs(shifted - centered), 1e-4 * abs(centered))
+
     def test_timing_data(self):
         resolution = 20
         cell_size = mp.Vector3(10, 10)
