@@ -196,6 +196,7 @@ make check
 ```
 
 To speed up the build and the test suite, `make` can run several jobs in parallel. Set the number of jobs to the number of CPU cores:
+
 ```sh
 make -j$(nproc)
 make -j$(nproc) check
@@ -462,32 +463,32 @@ tar xvf rel-3.0.12.tar.gz
 cd swig-rel-3.0.12
 ./autogen.sh
 ./configure
-make -j
-sudo make -j install
+make -j$(nproc)
+sudo make -j$(nproc) install
 
 cd ~/install
 wget https://ftp.gnu.org/gnu/guile/guile-2.0.11.tar.gz
 tar xvf guile-2.0.11.tar.gz
 cd guile-2.0.11
 ./configure
-make -j
-sudo make -j install
+make -j$(nproc)
+sudo make -j$(nproc) install
 
 cd ~/install
 wget https://www.python.org/ftp/python/3.6.5/Python-3.6.5.tgz
 tar xvf Python-3.6.5.tgz
 cd Python-3.6.5
 ./configure --enable-optimizations
-make -j
-sudo make -j install
+make -j$(nproc)
+sudo make -j$(nproc) install
 
 cd ~/install
 wget https://download.open-mpi.org/release/open-mpi/v2.1/openmpi-2.1.1.tar.gz
 tar xvf openmpi-2.1.1.tar.gz
 cd openmpi-2.1.1/
 ./configure
-make -j all
-sudo make -j install
+make -j$(nproc) all
+sudo make -j$(nproc) install
 
 cd ~/install
 git clone https://bitbucket.hdfgroup.org/scm/hdffv/hdf5.git
