@@ -195,6 +195,14 @@ Assuming you've set your `LDFLAGS` etcetera, the configure script should find al
 make check
 ```
 
+To speed up the build and the test suite, `make` can run several jobs in parallel. Set the number of jobs to the number of CPU cores:
+```sh
+make -j$(nproc)
+make -j$(nproc) check
+```
+
+`nproc` prints the number of cores on Linux; on macOS, use `$(sysctl -n hw.ncpu)` instead. Do not use `-j` without a number (i.e., `make -j check`): this places no limit on the number of jobs, so `make` compiles every file and runs every test at the same time. On a machine with fewer cores than tests, this can exhaust the memory during the build and slow down the test suite rather than speed it up, causing timing-sensitive tests to fail. Note also that with MPI each test runs two processes (see `RUNCODE` below), so `make -j$(nproc) check` starts twice as many processes as there are cores. If this overloads your machine, reduce the number of jobs or run `make check` without `-j`.
+
 When running the test suite, the number of MPI processes is two and if OpenMP is enabled (as described further below) the number of threads is two. These default values can be overridden by passing `RUNCODE` to `make`, e.g.:
 
 ```sh
