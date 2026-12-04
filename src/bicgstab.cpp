@@ -183,7 +183,7 @@ ptrdiff_t bicgstabL(const int L, const size_t n, realnum *x, bicgstab_op A, void
      grows by more than divtol relative to that, and return xbest on any failure.  The
      residual of a converging BiCGSTAB(L) can temporarily spike far above its running minimum
      (by up to ~4e4 in solve_cw tests), so divtol must be large; diverging iterations grow
-     exponentially, so a large divtol costs only a modst number of extra iterations. */
+     exponentially, so a large divtol costs only a modest number of extra iterations. */
   const double divtol = 1e8;
   realnum *xbest = work + (2 * L + 3) * n;
   double best_resid = HUGE_VAL;

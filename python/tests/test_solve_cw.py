@@ -1,3 +1,14 @@
+"""Tests for the frequency-domain solver, Simulation.solve_cw.
+
+test_matches_time_domain: the Ex and Hy fields computed by solve_cw for a CW
+source in a 1D cell with a dielectric slab agree with the steady-state fields
+of a time-domain simulation at the same time, including their phase.
+
+test_state_restored_after_failure: when solve_cw raises an exception partway
+through, the simulation time is unchanged and subsequent time stepping still
+updates the sources and DFT monitors (single process only).
+"""
+
 import unittest
 
 import numpy as np
