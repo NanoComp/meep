@@ -464,7 +464,7 @@ cd swig-rel-3.0.12
 ./autogen.sh
 ./configure
 make -j$(nproc)
-sudo make -j$(nproc) install
+sudo make install
 
 cd ~/install
 wget https://ftp.gnu.org/gnu/guile/guile-2.0.11.tar.gz
@@ -472,7 +472,7 @@ tar xvf guile-2.0.11.tar.gz
 cd guile-2.0.11
 ./configure
 make -j$(nproc)
-sudo make -j$(nproc) install
+sudo make install
 
 cd ~/install
 wget https://www.python.org/ftp/python/3.6.5/Python-3.6.5.tgz
@@ -480,7 +480,7 @@ tar xvf Python-3.6.5.tgz
 cd Python-3.6.5
 ./configure --enable-optimizations
 make -j$(nproc)
-sudo make -j$(nproc) install
+sudo make install
 
 cd ~/install
 wget https://download.open-mpi.org/release/open-mpi/v2.1/openmpi-2.1.1.tar.gz
@@ -488,49 +488,49 @@ tar xvf openmpi-2.1.1.tar.gz
 cd openmpi-2.1.1/
 ./configure
 make -j$(nproc) all
-sudo make -j$(nproc) install
+sudo make install
 
 cd ~/install
 git clone https://bitbucket.hdfgroup.org/scm/hdffv/hdf5.git
 cd hdf5/
 git checkout tags/hdf5-1_10_2
 ./configure --enable-parallel --enable-shared --prefix=/usr/local CC=/usr/local/bin/mpicc CXX=/usr/local/bin/mpic++
-make -j
-sudo make -j install
+make -j$(nproc)
+sudo make install
 
 cd ~/install
 git clone https://github.com/NanoComp/harminv.git
 cd harminv/
 sh autogen.sh --enable-shared
-make -j
-sudo make -j install
+make -j$(nproc)
+sudo make install
 
 cd ~/install
 git clone https://github.com/NanoComp/libctl.git
 cd libctl/
 sh autogen.sh  --enable-shared
-make -j
-sudo make -j install
+make -j$(nproc)
+sudo make install
 
 cd ~/install
 git clone https://github.com/NanoComp/h5utils.git
 cd h5utils/
 sh autogen.sh CC=/usr/local/bin/mpicc LDFLAGS="${MY_LDFLAGS}" CPPFLAGS="${MY_CPPFLAGS}"
-make -j
-sudo make -j install
+make -j$(nproc)
+sudo make install
 
 cd ~/install
 git clone https://github.com/NanoComp/mpb.git
 cd mpb/
 sh autogen.sh --enable-shared CC=/usr/local/bin/mpicc LDFLAGS="${MY_LDFLAGS}" CPPFLAGS="${MY_CPPFLAGS}" --with-hermitian-eps
-make -j
-sudo make -j install
+make -j$(nproc)
+sudo make install
 
 cd ~/install
 git clone https://github.com/HomerReid/libGDSII.git
 cd libGDSII/
 sh autogen.sh
-sudo make -j install
+sudo make install
 
 cd ~/install
 wget https://bitbucket.org/mpi4py/mpi4py/downloads/mpi4py-3.0.0.tar.gz
@@ -551,7 +551,7 @@ cd ~/install
 git clone https://github.com/NanoComp/meep.git
 cd meep/
 sh autogen.sh --enable-shared --with-mpi --with-openmp PYTHON=python3 MPICC=/usr/local/bin/mpicc MPICXX=/usr/local/bin/mpic++ LDFLAGS="${MY_LDFLAGS}" CPPFLAGS="${MY_CPPFLAGS}"
-make -j
+make -j$(nproc)
 sudo make install
 ```
 
