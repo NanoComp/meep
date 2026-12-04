@@ -597,6 +597,35 @@ class TestSimulation(unittest.TestCase):
         h = mp.Harminv(mp.Ez, mp.Vector3(), 1, 1)
         check_warnings(sim, h, should_warn=False)
 
+    def test_py_do_harminv_sequence_types(self):
+        # Two decaying modes: f = 1.0 (Q = 200) and f = 1.2 (Q = 400).
+        dt = 0.05
+        t = np.arange(4000) * dt
+        sig = sum(
+            np.exp(-2j * np.pi * f * t - np.pi * f * t / Q)
+            for f, Q in [(1.0, 200), (1.2, 400)]
+        )
+        # Harminv defaults: fmin, fmax, maxbands, spectral_density, Q_thresh,
+        # rel_err_thresh, err_thresh, rel_amp_thresh, amp_thresh
+        args = (dt, 0.8, 1.4, 100, 1.1, 50, 1e40, 0.01, -1, -1)
+
+        # NumPy arrays (complex or real) and tuples must give the same
+        # result as a list instead of aborting the process.
+        expected = [1.0 - 0.0025j, 1.2 - 0.0015j]
+        for vals in (list(sig), tuple(sig), sig):
+            freqs = sorted((b[0] for b in mp.py_do_harminv(vals, *args)), key=abs)
+            np.testing.assert_allclose(freqs, expected, rtol=1e-8)
+
+        self.assertEqual(
+            mp.py_do_harminv(np.real(sig), *args),
+            mp.py_do_harminv(list(np.real(sig)), *args),
+        )
+
+        with self.assertRaises(TypeError):
+            mp.py_do_harminv(1.0, *args)
+        with self.assertRaises(TypeError):
+            mp.py_do_harminv(["a", "b", "c"], *args)
+
     def test_vec_constructor(self):
         def assert_one(v):
             self.assertEqual(v.z(), 1)
