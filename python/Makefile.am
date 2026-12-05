@@ -264,7 +264,20 @@ _meep_la_SOURCES = meep-python.cxx
 _meep_la_LIBADD = $(LIBMEEP) $(PYTHON_LIBS)
 _meep_la_LDFLAGS = -module $(PYMODULE_LDFLAGS) -avoid-version
 _meep_la_CPPFLAGS = $(PYTHON_INCLUDES) $(AM_CPPFLAGS) $(SWIG_WARN_FLAGS)
-_meep_la_CXXFLAGS = -O1
+# Python extension modules are always loaded as shared objects, so skip
+# building a static archive (which would compile the huge wrapper twice).
+_meep_la_LIBTOOLFLAGS = --tag=disable-static
+
+# The SWIG-generated wrappers are huge single translation units, so compile
+# them with lower optimization (and without var-tracking, see configure.ac).
+# Automake places per-target _CXXFLAGS *before* the user's $(CXXFLAGS),
+# so an -O2 from configure would otherwise override this; a GNU make
+# target-specific append puts these flags last so that they take effect.
+# (The targets are named via a variable so that Automake does not mistake
+# this for a user rule that replaces its own compile rule.)
+SWIG_OPT_CXXFLAGS = -O1 $(SWIG_CXXFLAGS)
+SWIG_OBJS = _meep_la-meep-python.lo
+$(SWIG_OBJS): CXXFLAGS += $(SWIG_OPT_CXXFLAGS)
 
 pkgpyexec_LTLIBRARIES = _meep.la
 
@@ -283,7 +296,8 @@ if WITH_MPB
   _mpb_la_LIBADD = $(PYTHON_LIBS) $(top_builddir)/libpympb/libpympb.la $(LIBMEEP)
   _mpb_la_LDFLAGS = -module $(PYMODULE_LDFLAGS) -avoid-version
   _mpb_la_CPPFLAGS = $(PYTHON_INCLUDES) $(AM_CPPFLAGS) $(SWIG_WARN_FLAGS)
-  _mpb_la_CXXFLAGS = -O1
+  _mpb_la_LIBTOOLFLAGS = --tag=disable-static
+  SWIG_OBJS += _mpb_la-mpb-python.lo
 
 install-data-hook:
 	mv $(DESTDIR)$(pkgpythondir)/mpb/mpb.py $(DESTDIR)$(pkgpythondir)/mpb/__init__.py
