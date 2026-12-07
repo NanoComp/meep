@@ -611,10 +611,19 @@ class TestSimulation(unittest.TestCase):
 
         # NumPy arrays (complex or real) and tuples must give the same
         # result as a list instead of aborting the process.
-        expected = [1.0 - 0.0025j, 1.2 - 0.0015j]
-        for vals in (list(sig), tuple(sig), sig):
-            freqs = sorted((b[0] for b in mp.py_do_harminv(vals, *args)), key=abs)
-            np.testing.assert_allclose(freqs, expected, rtol=1e-8)
+        ref = mp.py_do_harminv(list(sig), *args)
+        self.assertEqual(mp.py_do_harminv(tuple(sig), *args), ref)
+        self.assertEqual(mp.py_do_harminv(sig, *args), ref)
+
+        # Sanity check: every mode found is one of the input modes. Not
+        # requiring that *both* modes are found: for this noise-free signal
+        # the Harminv error estimates are at the level of roundoff, so which
+        # modes survive the error-threshold filtering in do_harminv depends
+        # on the LAPACK/BLAS implementation.
+        expected = np.array([1.0 - 0.0025j, 1.2 - 0.0015j])
+        self.assertTrue(ref)
+        for b in ref:
+            self.assertLess(np.min(np.abs(expected - b[0])), 1e-6)
 
         self.assertEqual(
             mp.py_do_harminv(np.real(sig), *args),
