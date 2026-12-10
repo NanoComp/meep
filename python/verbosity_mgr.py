@@ -1,7 +1,8 @@
 import enum
 import numbers
 from contextlib import contextmanager
-from typing import Any, Dict, Iterator, List, Optional
+from typing import Any, Dict, List, Optional
+from collections.abc import Iterator
 
 
 class VerbosityLevel(enum.IntEnum):
@@ -116,9 +117,9 @@ class Verbosity:
         """
         # Note that these plain assignments are safe: __setattr__ falls through
         # to object.__setattr__ for anything that is not a registered flag name.
-        self._cvars: Dict[str, Any] = {}
+        self._cvars: dict[str, Any] = {}
         # The name of the first flag registered, which is the one get() reports.
-        self._primary: Optional[str] = None
+        self._primary: str | None = None
         # Only used to answer get() before any flag has been registered.
         self._default_level = int(VerbosityLevel.NORMAL)
 
@@ -131,7 +132,7 @@ class Verbosity:
         cls._instance = None
 
     def __init__(
-        self, cvar: Any = None, name: Optional[str] = None, initial_level: int = 1
+        self, cvar: Any = None, name: str | None = None, initial_level: int = 1
     ) -> None:
         """See `add_verbosity_var()`"""
         # __init__ runs on every `Verbosity(...)` call, even though __new__ hands
@@ -143,7 +144,7 @@ class Verbosity:
         self.add_verbosity_var(cvar, name, initial_level)
 
     def add_verbosity_var(
-        self, cvar: Any = None, name: Optional[str] = None, initial_level: int = 1
+        self, cvar: Any = None, name: str | None = None, initial_level: int = 1
     ) -> None:
         """
         Add a new verbosity flag to be managed. `cvar` is a SWIG `cvar` proxy
@@ -201,7 +202,7 @@ class Verbosity:
             return self._default_level
         return int(self._cvars[primary].verbosity)
 
-    def get_all(self) -> List[int]:
+    def get_all(self) -> list[int]:
         """
         Return a list of the values of all verbosity flags being managed. This
         is mostly intended for debugging this class and won't likely be useful
@@ -290,7 +291,7 @@ class Verbosity:
     def __copy__(self) -> "Verbosity":
         return self
 
-    def __deep_copy__(self, memo: Dict[int, Any]) -> "Verboisty":
+    def __deep_copy__(self, memo: dict[int, Any]) -> "Verboisty":
         return self
 
     def __reduce__(self):
@@ -298,7 +299,7 @@ class Verbosity:
         # registers nothing and just returns the existing singleton.
         return (type(self), ())
 
-    def _comparable(self, other: Any) -> Optional[Any]:
+    def _comparable(self, other: Any) -> Any | None:
         """
         Return `other` as something the global level can be compared against, or
         `None` if no meaningful comparison exists. `numbers.Real` covers `int`,
@@ -373,5 +374,5 @@ class Verbosity:
             raise AttributeError(f"cannot delete managed verbosity flag {name!r}")
         object.__delattr__(self, name)
 
-    def __dir__(self) -> List[str]:
+    def __dir__(self) -> list[str]:
         return sorted(set(super().__dir__()) | set(self.__dict__.get("_cvars", {})))

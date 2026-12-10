@@ -11,7 +11,6 @@ import matplotlib.pyplot as plt
 import meep as mp
 import numpy as np
 
-
 RESOLUTION_UM = 100
 PML_UM = 0.5
 BULK_UM = 6.0

@@ -101,9 +101,10 @@ class TestDFTFields(ApproxComparisonTestCase):
         sim.output_dft(dft_fields, os.path.join(self.temp_dir, "dft-fields"))
         sim.output_dft(dft_flux, os.path.join(self.temp_dir, "dft-flux"))
 
-        with h5py.File(
-            os.path.join(self.temp_dir, "dft-fields.h5"), "r"
-        ) as fields, h5py.File(os.path.join(self.temp_dir, "dft-flux.h5"), "r") as flux:
+        with (
+            h5py.File(os.path.join(self.temp_dir, "dft-fields.h5"), "r") as fields,
+            h5py.File(os.path.join(self.temp_dir, "dft-flux.h5"), "r") as flux,
+        ):
             exp_fields = mp.complexarray(fields["ez_0.r"][()], fields["ez_0.i"][()])
             exp_flux = mp.complexarray(flux["ez_0.r"][()], flux["ez_0.i"][()])
 
@@ -149,11 +150,13 @@ class TestDFTFields(ApproxComparisonTestCase):
                     comps, self.fcen, 0, 1, center=center, size=size, yee_grid=True
                 ),
                 # near2far monitors always store their fields on the Yee grid
-                sim.add_near2far(
-                    self.fcen, 0, 1, mp.Near2FarRegion(center=center, size=size)
-                )
-                if name != "box"
-                else None,
+                (
+                    sim.add_near2far(
+                        self.fcen, 0, 1, mp.Near2FarRegion(center=center, size=size)
+                    )
+                    if name != "box"
+                    else None
+                ),
             )
         sim.run(until=5)
 

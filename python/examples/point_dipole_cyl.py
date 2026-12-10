@@ -9,14 +9,13 @@ from typing import Tuple
 import meep as mp
 import numpy as np
 
-
 RESOLUTION_UM = 50
 WAVELENGTH_UM = 1.0
 N_SLAB = 2.4
 SLAB_THICKNESS_UM = 0.7 * WAVELENGTH_UM / N_SLAB
 
 
-def dipole_in_slab(zpos: float, rpos_um: float, m: int) -> Tuple[float, float]:
+def dipole_in_slab(zpos: float, rpos_um: float, m: int) -> tuple[float, float]:
     """Computes the flux from a dipole in a slab.
 
     Args:

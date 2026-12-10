@@ -1,5 +1,6 @@
 from collections import namedtuple
-from typing import Callable, List, Union, Optional, Tuple
+from typing import List, Union, Optional, Tuple
+from collections.abc import Callable
 
 import numpy as np
 from autograd import grad, jacobian
@@ -25,21 +26,20 @@ class OptimizationProblem:
     def __init__(
         self,
         simulation: mp.Simulation,
-        objective_functions: List[Callable],
-        objective_arguments: List[ObjectiveQuantity],
-        design_regions: List[DesignRegion],
-        frequencies: Optional[Union[np.ndarray, List[float]]] = None,
-        fcen: Optional[float] = None,
-        df: Optional[float] = None,
-        nf: Optional[int] = None,
-        decay_by: Optional[float] = 1e-11,
-        decimation_factor: Optional[int] = 0,
-        minimum_run_time: Optional[float] = 0,
-        maximum_run_time: Optional[float] = None,
-        finite_difference_step: Optional[float] = utils.FD_DEFAULT,
-        step_funcs: Optional[List[Callable]] = None,
+        objective_functions: list[Callable],
+        objective_arguments: list[ObjectiveQuantity],
+        design_regions: list[DesignRegion],
+        frequencies: np.ndarray | list[float] | None = None,
+        fcen: float | None = None,
+        df: float | None = None,
+        nf: int | None = None,
+        decay_by: float | None = 1e-11,
+        decimation_factor: int | None = 0,
+        minimum_run_time: float | None = 0,
+        maximum_run_time: float | None = None,
+        finite_difference_step: float | None = utils.FD_DEFAULT,
+        step_funcs: list[Callable] | None = None,
     ):
-
         """Initialize an instance of OptimizationProblem.
 
         Args:
@@ -98,7 +98,7 @@ class OptimizationProblem:
         self.num_design_regions = len(self.design_regions)
 
         if frequencies is not None:
-            if isinstance(frequencies, (np.ndarray, List)):
+            if isinstance(frequencies, (np.ndarray, list)):
                 self.frequencies = frequencies
                 if isinstance(frequencies, np.ndarray):
                     self.nf = frequencies.size
@@ -158,11 +158,11 @@ class OptimizationProblem:
 
     def __call__(
         self,
-        rho_vector: List[List[float]] = None,
+        rho_vector: list[list[float]] = None,
         need_value: bool = True,
         need_gradient: bool = True,
         beta: float = None,
-    ) -> Tuple[List[np.ndarray], List[List[np.ndarray]]]:
+    ) -> tuple[list[np.ndarray], list[list[np.ndarray]]]:
         """Evaluate value and/or gradient of objective function.
 
         Args:
@@ -222,7 +222,7 @@ class OptimizationProblem:
 
         return self.f0, self.gradient
 
-    def get_fdf_funcs(self) -> Tuple[Callable, Callable]:
+    def get_fdf_funcs(self) -> tuple[Callable, Callable]:
         """Construct callable functions for objective functions and gradients.
 
         Returns
@@ -233,11 +233,11 @@ class OptimizationProblem:
         """
 
         def _f(x=None):
-            (fq, _) = self.__call__(rho_vector=x, need_gradient=False)
+            fq, _ = self.__call__(rho_vector=x, need_gradient=False)
             return fq
 
         def _df(x=None):
-            (_, df) = self.__call__(need_value=False)
+            _, df = self.__call__(need_value=False)
             return df
 
         return _f, _df
@@ -398,7 +398,7 @@ class OptimizationProblem:
         db: float = 1e-4,
         design_variables_idx: int = 0,
         filter: Callable = None,
-    ) -> List[float]:
+    ) -> list[float]:
         """
         Estimate central difference gradients.
 
@@ -536,7 +536,7 @@ class OptimizationProblem:
 
         return fd_gradient, fd_gradient_idx
 
-    def update_design(self, rho_vector: List[float], beta: float = None) -> None:
+    def update_design(self, rho_vector: list[float], beta: float = None) -> None:
         """Update the design permittivity function.
 
         rho_vector ....... a list of numpy arrays that maps to each design region
@@ -553,7 +553,7 @@ class OptimizationProblem:
         self.sim.reset_meep()
         self.current_state = "INIT"
 
-    def get_objective_arguments(self) -> List[float]:
+    def get_objective_arguments(self) -> list[float]:
         """Return list of evaluated objective arguments."""
         return [m.get_evaluation() for m in self.objective_arguments]
 

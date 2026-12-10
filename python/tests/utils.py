@@ -9,8 +9,8 @@ class ApproxComparisonTestCase(unittest.TestCase):
 
     def assertClose(
         self,
-        x: Union[float, np.ndarray],
-        y: Union[float, np.ndarray],
+        x: float | np.ndarray,
+        y: float | np.ndarray,
         epsilon: float = 1e-2,
         msg: str = "",
     ):

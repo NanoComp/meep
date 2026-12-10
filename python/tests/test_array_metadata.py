@@ -120,7 +120,7 @@ class TestArrayMetadata(ApproxComparisonTestCase):
         sim.run(until_after_sources=100)
 
         Ez = sim.get_dft_array(dft_obj, mp.Ez, 0)
-        (X, Y, Z, W) = sim.get_array_metadata(dft_cell=dft_obj)
+        X, Y, Z, W = sim.get_array_metadata(dft_cell=dft_obj)
         Eps = sim.get_array(vol=nonpml_vol, component=mp.Dielectric)
         EpsE2 = np.real(Eps * np.conj(Ez) * Ez)
         # W is indexed (x, y), so the meshgrid must use "ij" indexing; the

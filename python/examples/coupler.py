@@ -3,7 +3,6 @@ import argparse
 import gdstk
 import meep as mp
 
-
 gds_file = "coupler.gds"
 CELL_LAYER = 0
 PORT1_LAYER = 1

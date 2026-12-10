@@ -18,7 +18,6 @@ import meep.adjoint as mpa
 import nlopt
 import numpy as np
 
-
 RESOLUTION_UM = 50
 WAVELENGTH_MIN_UM = 1.26
 WAVELENGTH_MAX_UM = 1.30
@@ -59,11 +58,11 @@ tran_pt = mp.Vector3(0.5 * cell_um.x - PML_UM - 0.5 * WAVEGUIDE_UM.x)
 stop_cond = mp.stop_when_fields_decayed(50, mp.Ez, refl_pt, 1e-6)
 
 
-def str_from_list(list_: List[float]) -> str:
+def str_from_list(list_: list[float]) -> str:
     return "[" + ", ".join(f"{val:.4f}" for val in list_) + "]"
 
 
-def border_masks() -> Tuple[np.ndarray, np.ndarray]:
+def border_masks() -> tuple[np.ndarray, np.ndarray]:
     """Return border masks for the design region.
 
     The masks are used to prevent violations on constraints on the

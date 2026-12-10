@@ -8,7 +8,6 @@ import matplotlib.pyplot as plt
 import meep as mp
 import numpy as np
 
-
 mp.verbosity(2)
 
 resolution_um = 50

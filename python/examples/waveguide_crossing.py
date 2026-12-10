@@ -11,7 +11,8 @@ novel smoothed projection function to perform both shape and topology
 optimization.
 """
 
-from typing import Callable, List, Optional, Tuple
+from typing import List, Optional, Tuple
+from collections.abc import Callable
 
 import meep.adjoint as mpa
 import nlopt
@@ -45,7 +46,7 @@ def build_optimization_problem(
     eta: float = DEFAULT_ETA,
     eta_e: float = DEFAULT_ETA_E,
     damping_factor: float = 0.0,
-) -> Tuple[mpa.OptimizationProblem, Callable]:
+) -> tuple[mpa.OptimizationProblem, Callable]:
     """Build the waveguide-crossing optimization problem.
 
     The waveguide crossing is a cononical inverse design problem with both
@@ -217,8 +218,8 @@ def nlopt_fom(
     gradient: np.ndarray,
     opt: mpa.OptimizationProblem,
     mapping: Callable,
-    data: List,
-    results: List,
+    data: list,
+    results: list,
 ):
     """Wrapper for NLopt FOM.
 
@@ -258,8 +259,8 @@ def nlopt_fom(
 
 
 def _plot_optimization_results(
-    data: List,
-    results: List,
+    data: list,
+    results: list,
     num_samples: int = 4,
 ):
     samples = np.linspace(0, len(results), num_samples, dtype=int, endpoint=False)
@@ -286,7 +287,7 @@ def run_shape_optimization(
     dx: float = DEFAULT_DESIGN_REGION_WIDTH,
     dy: float = DEFAULT_DESIGN_REGION_HEIGHT,
     waveguide_width: float = DEFAULT_WAVEGUIDE_WIDTH,
-    output_filename_prefix: Optional[str] = None,
+    output_filename_prefix: str | None = None,
     plot_results: bool = True,
 ):
     """Run shape optimization using a cross as a starting guess.
@@ -379,13 +380,13 @@ def run_shape_optimization(
 
 def run_topology_optimization(
     resolution: float,
-    beta_evolution: List[float],
+    beta_evolution: list[float],
     maxeval: int,
     use_smoothed_projection: bool = True,
     dx: float = DEFAULT_DESIGN_REGION_WIDTH,
     dy: float = DEFAULT_DESIGN_REGION_HEIGHT,
     waveguide_width: float = DEFAULT_WAVEGUIDE_WIDTH,
-    output_filename_prefix: Optional[str] = None,
+    output_filename_prefix: str | None = None,
     damping_factor: float = 0.0,
 ):
     """Run shape optimization using a cross as a starting guess.
@@ -487,11 +488,11 @@ def run_topology_optimization(
 
 def analyze_gradient_convergence(
     resolution: float,
-    beta_range: List[float],
+    beta_range: list[float],
     dx: float = DEFAULT_DESIGN_REGION_WIDTH,
     dy: float = DEFAULT_DESIGN_REGION_HEIGHT,
     waveguide_width: float = DEFAULT_WAVEGUIDE_WIDTH,
-) -> Tuple[List[float], List[float]]:
+) -> tuple[list[float], list[float]]:
     """Analyze the norm of the gradient vs beta.
 
     This experiment plots the norm of the gradient vector as a function of beta
@@ -581,7 +582,7 @@ def analyze_gradient_convergence(
 
 def analyze_FOM_convergence(
     resolution: float, beta: float, maxeval: int, damping_factor: float = 0.0
-) -> Tuple[List[float], List[float]]:
+) -> tuple[list[float], list[float]]:
     """Analyze the convergence of the new projection method.
 
     Because the smoothed projection has a well-defined gradient for all values
@@ -611,7 +612,12 @@ def analyze_FOM_convergence(
         damping_factor=damping_factor,
     )
     print("Running shape optimization WITH smoothing...")
-    (_, results_smoothed, _, _,) = run_shape_optimization(
+    (
+        _,
+        results_smoothed,
+        _,
+        _,
+    ) = run_shape_optimization(
         beta=beta,
         resolution=resolution,
         maxeval=maxeval,

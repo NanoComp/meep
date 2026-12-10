@@ -14,7 +14,8 @@ https://meep.readthedocs.io/en/latest/Python_Tutorials/Adjoint_Solver/#shape-opt
 """
 
 import copy
-from typing import Callable, List, Tuple
+from typing import List, Tuple
+from collections.abc import Callable
 
 from autograd.extend import primitive, defvjp
 from autograd import numpy as npa
@@ -23,7 +24,6 @@ import meep as mp
 import meep.adjoint as mpa
 import nlopt
 import numpy as np
-
 
 RESOLUTION_UM = 800
 AIR_UM = 1.0
@@ -44,7 +44,7 @@ num_wavelengths = len(DESIGN_WAVELENGTHS_UM)
 frequencies = [1 / wavelength_um for wavelength_um in DESIGN_WAVELENGTHS_UM]
 
 
-def str_from_list(list_: List[float]) -> str:
+def str_from_list(list_: list[float]) -> str:
     return "[" + ", ".join(f"{val:.4f}" for val in list_) + "]"
 
 
@@ -206,7 +206,7 @@ def multilayer_stack() -> mpa.OptimizationProblem:
         )
     ]
 
-    def obj_func(dft_ex: np.ndarray) -> Tuple[float]:
+    def obj_func(dft_ex: np.ndarray) -> tuple[float]:
         """Objective function for the optimization.
 
         Args:

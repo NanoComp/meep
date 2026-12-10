@@ -5,6 +5,7 @@ filters, which may not need explicit gradient computation
 (i.e. forward and adjoint runs).
 
 """
+
 import meep as mp
 
 try:

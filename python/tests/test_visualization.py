@@ -21,7 +21,6 @@ import io
 from matplotlib import pyplot as plt
 from matplotlib.contour import ContourSet
 
-
 # plot3D's html backend requires plotly and sciki-image
 _no_plotly_html = (
     importlib.util.find_spec("plotly") is None

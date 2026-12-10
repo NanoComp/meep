@@ -2,6 +2,7 @@
 The class used to define an adjoint source for use in the adjoint
 (i.e., reverse-mode) simulation.
 """
+
 from meep import CustomSource
 import numpy as np
 from scipy import linalg, signal
@@ -38,12 +39,14 @@ class FilteredSource(CustomSource):
         fwidth = self.nuttall_bandwidth()
 
         self.bf = [
-            lambda t, i=i: 0
-            if t > self.T
-            else (
-                self.nuttall(t, self.center_frequencies)
-                / (self.dt / np.sqrt(2 * np.pi))
-            )[i]
+            lambda t, i=i: (
+                0
+                if t > self.T
+                else (
+                    self.nuttall(t, self.center_frequencies)
+                    / (self.dt / np.sqrt(2 * np.pi))
+                )[i]
+            )
             for i in range(len(self.center_frequencies))
         ]
         self.time_src_bf = [

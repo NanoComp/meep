@@ -12,7 +12,6 @@ import matplotlib.pyplot as plt
 import meep as mp
 import numpy as np
 
-
 RESOLUTION_UM = 50
 PML_UM = 1.0
 BULK_UM = 10.0
@@ -83,7 +82,7 @@ def planewave_above_ground_plane(kx: float, ky: float, kz: float) -> float:
     return flux_z
 
 
-def planewave_wavevector(polar_rad: float) -> Tuple[float, float, float]:
+def planewave_wavevector(polar_rad: float) -> tuple[float, float, float]:
     """Returns the wavevector of the outgoing planewave in free space.
 
     Args:

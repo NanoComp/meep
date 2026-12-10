@@ -14,7 +14,6 @@ import matplotlib.pyplot as plt
 import meep as mp
 import numpy as np
 
-
 RESOLUTION_UM = 50
 WAVELENGTH_UM = 1.0
 PML_UM = 1.0
@@ -102,7 +101,7 @@ def radiation_pattern(e_field: np.ndarray, h_field: np.ndarray) -> np.ndarray:
 
 def get_farfields(
     sim: mp.Simulation, n2f_mon: mp.DftNear2Far
-) -> Tuple[np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray]:
     """Computes the far fields from the near fields for φ = 0 (rz plane).
 
     Args:
@@ -134,7 +133,7 @@ def get_farfields(
     return e_field, h_field
 
 
-def dipole_in_vacuum(dipole_pol: str, m: int) -> Tuple[np.ndarray, np.ndarray]:
+def dipole_in_vacuum(dipole_pol: str, m: int) -> tuple[np.ndarray, np.ndarray]:
     """Computes the far fields of an on-axis point source.
 
     Args:

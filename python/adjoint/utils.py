@@ -1,4 +1,5 @@
-from typing import Iterable, List, Tuple
+from typing import List, Tuple
+from collections.abc import Iterable
 
 import numpy as onp
 
@@ -46,9 +47,9 @@ class DesignRegion:
     def get_gradient(
         self,
         sim: mp.Simulation,
-        fields_a: List[mp.DftFields],
-        fields_f: List[mp.DftFields],
-        frequencies: List[float],
+        fields_a: list[mp.DftFields],
+        fields_f: list[mp.DftFields],
+        frequencies: list[float],
         finite_difference_step: float,
     ) -> onp.ndarray:
         num_freqs = onp.array(frequencies).size
@@ -81,7 +82,7 @@ def _check_if_cylindrical(sim: mp.Simulation) -> bool:
     return sim.is_cylindrical or (sim.dimensions == mp.CYLINDRICAL)
 
 
-def _compute_components(sim: mp.Simulation) -> List[int]:
+def _compute_components(sim: mp.Simulation) -> list[int]:
     return (
         _ADJOINT_FIELD_COMPONENTS_CYL
         if _check_if_cylindrical(sim)
@@ -96,14 +97,14 @@ def _make_at_least_nd(x: onp.ndarray, dims: int = 3) -> onp.ndarray:
 
 def calculate_vjps(
     simulation: mp.Simulation,
-    design_regions: List[DesignRegion],
-    frequencies: List[float],
-    fwd_fields: List[List[mp.DftFields]],
-    adj_fields: List[List[mp.DftFields]],
-    design_variable_shapes: List[Tuple[int, ...]],
+    design_regions: list[DesignRegion],
+    frequencies: list[float],
+    fwd_fields: list[list[mp.DftFields]],
+    adj_fields: list[list[mp.DftFields]],
+    design_variable_shapes: list[tuple[int, ...]],
     sum_freq_partials: bool = True,
     finite_difference_step: float = FD_DEFAULT,
-) -> List[onp.ndarray]:
+) -> list[onp.ndarray]:
     """Calculates the VJP for a given set of forward and adjoint fields."""
     vjps = [
         design_region.get_gradient(
@@ -129,8 +130,8 @@ def calculate_vjps(
 
 
 def register_monitors(
-    monitors: List[ObjectiveQuantity],
-    frequencies: List[float],
+    monitors: list[ObjectiveQuantity],
+    frequencies: list[float],
 ) -> None:
     """Registers a list of monitors."""
     for monitor in monitors:
@@ -139,10 +140,10 @@ def register_monitors(
 
 def install_design_region_monitors(
     simulation: mp.Simulation,
-    design_regions: List[DesignRegion],
-    frequencies: List[float],
+    design_regions: list[DesignRegion],
+    frequencies: list[float],
     decimation_factor: int = 0,
-) -> List[List[mp.DftFields]]:
+) -> list[list[mp.DftFields]]:
     """Installs DFT field monitors at the design regions of the simulation."""
     return [
         [
@@ -160,7 +161,7 @@ def install_design_region_monitors(
     ]
 
 
-def gather_monitor_values(monitors: List[ObjectiveQuantity]) -> onp.ndarray:
+def gather_monitor_values(monitors: list[ObjectiveQuantity]) -> onp.ndarray:
     """Gathers the mode monitor overlap values as a rank 2 ndarray.
 
     Args:
@@ -179,7 +180,7 @@ def gather_monitor_values(monitors: List[ObjectiveQuantity]) -> onp.ndarray:
 
 
 def validate_and_update_design(
-    design_regions: List[DesignRegion], design_variables: Iterable[onp.ndarray]
+    design_regions: list[DesignRegion], design_variables: Iterable[onp.ndarray]
 ) -> None:
     """Validate the design regions and variables.
 
@@ -220,7 +221,7 @@ def validate_and_update_design(
 
 def create_adjoint_sources(
     monitors: Iterable[ObjectiveQuantity], monitor_values_grad: onp.ndarray
-) -> List[mp.Source]:
+) -> list[mp.Source]:
     monitor_values_grad = onp.asarray(
         monitor_values_grad,
         dtype=onp.complex64 if mp.is_single_precision() else onp.complex128,

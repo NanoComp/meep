@@ -26,7 +26,7 @@ class AbstractChunkBalancer(abc.ABC):
 
     def make_initial_chunk_layout(
         self, sim: mp.Simulation
-    ) -> Union[mp.BinaryPartition, None]:
+    ) -> mp.BinaryPartition | None:
         """Generates an initial chunk layout based on expected compute costs.
 
         Args:
@@ -84,7 +84,7 @@ class AbstractChunkBalancer(abc.ABC):
         self,
         timing_measurements: MeepTimingMeasurements,
         old_partition: mp.BinaryPartition,
-        chunk_volumes: Tuple[mp.grid_volume],
+        chunk_volumes: tuple[mp.grid_volume],
         chunk_owners: np.ndarray,
     ) -> mp.BinaryPartition:
         """Rebalances the partition to equalize simulation time for node's children.
@@ -163,11 +163,11 @@ class ChunkBalancer(AbstractChunkBalancer):
         self,
         timing_measurements: MeepTimingMeasurements,
         partition: mp.BinaryPartition,
-        chunk_volumes: Tuple[mp.grid_volume],
+        chunk_volumes: tuple[mp.grid_volume],
         chunk_owners: np.ndarray,
-        new_partition: Optional[mp.BinaryPartition] = None,
-        new_partition_root: Optional[mp.BinaryPartition] = None,
-        xyz_bounds: Optional[Tuple[float, float, float, float, float, float]] = None,
+        new_partition: mp.BinaryPartition | None = None,
+        new_partition_root: mp.BinaryPartition | None = None,
+        xyz_bounds: tuple[float, float, float, float, float, float] | None = None,
         sensitivity: float = 0.5,
     ) -> mp.BinaryPartition:
         """Rebalances the partition to equalize simulation time for node's children.

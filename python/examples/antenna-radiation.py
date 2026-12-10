@@ -11,7 +11,6 @@ import matplotlib.pyplot as plt
 import meep as mp
 import numpy as np
 
-
 RESOLUTION_UM = 50
 PML_UM = 1.0
 WAVELENGTH_UM = 1.0

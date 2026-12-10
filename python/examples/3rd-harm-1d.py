@@ -16,8 +16,7 @@ import meep as mp
 
 def third_harmonic_generation(
     k: float, amp: float = 1.0, nfreq: int = 10, flux_spectrum: bool = True
-) -> Union[Tuple[List[float], List[float]], Tuple[float, float]]:
-
+) -> tuple[list[float], list[float]] | tuple[float, float]:
     """Computes the transmission spectrum of a plane wave propagating
        through a Kerr medium.
 

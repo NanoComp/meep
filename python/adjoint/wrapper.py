@@ -46,7 +46,9 @@ def loss(x):
 value, grad = jax.value_and_grad(loss)(x)
 ```
 """
-from typing import Callable, Iterable, List, Tuple
+
+from typing import List, Tuple
+from collections.abc import Callable, Iterable
 
 import jax
 import jax.numpy as jnp
@@ -95,10 +97,10 @@ class MeepJaxWrapper:
     def __init__(
         self,
         simulation: mp.Simulation,
-        sources: List[mp.Source],
-        monitors: List[EigenmodeCoefficient],
-        design_regions: List[DesignRegion],
-        frequencies: List[float],
+        sources: list[mp.Source],
+        monitors: list[EigenmodeCoefficient],
+        design_regions: list[DesignRegion],
+        frequencies: list[float],
         dft_threshold: float = 1e-11,
         minimum_run_time: float = 0,
         maximum_run_time: float = onp.inf,
@@ -118,7 +120,7 @@ class MeepJaxWrapper:
 
         self._simulate_fn = self._initialize_callable()
 
-    def __call__(self, designs: List[jnp.ndarray]) -> jnp.ndarray:
+    def __call__(self, designs: list[jnp.ndarray]) -> jnp.ndarray:
         """Performs a Meep simulation, taking a list of designs and returning mode overlaps.
 
         Args:
@@ -139,7 +141,7 @@ class MeepJaxWrapper:
 
     def _run_fwd_simulation(
         self, design_variables: Iterable[onp.ndarray]
-    ) -> (jnp.ndarray, List[List[mp.DftFields]]):
+    ) -> (jnp.ndarray, list[list[mp.DftFields]]):
         """Runs forward simulation, returning monitor values and design region fields."""
         utils.validate_and_update_design(self.design_regions, design_variables)
         self.simulation.reset_meep()
@@ -152,9 +154,9 @@ class MeepJaxWrapper:
         )
         self.simulation.init_sim()
         sim_run_args = {
-            "until_after_sources"
-            if self.until_after_sources
-            else "until": mp.stop_when_dft_decayed(
+            (
+                "until_after_sources" if self.until_after_sources else "until"
+            ): mp.stop_when_dft_decayed(
                 self.dft_threshold, self.minimum_run_time, self.maximum_run_time
             )
         }
@@ -165,7 +167,7 @@ class MeepJaxWrapper:
 
     def _run_adjoint_simulation(
         self, monitor_values_grad: onp.ndarray
-    ) -> List[List[mp.DftFields]]:
+    ) -> list[list[mp.DftFields]]:
         """Runs adjoint simulation, returning design region fields."""
         if not self.design_regions:
             raise RuntimeError(
@@ -187,9 +189,9 @@ class MeepJaxWrapper:
         )
         self.simulation.init_sim()
         sim_run_args = {
-            "until_after_sources"
-            if self.until_after_sources
-            else "until": mp.stop_when_dft_decayed(
+            (
+                "until_after_sources" if self.until_after_sources else "until"
+            ): mp.stop_when_dft_decayed(
                 self.dft_threshold, self.minimum_run_time, self.maximum_run_time
             )
         }
@@ -199,11 +201,11 @@ class MeepJaxWrapper:
 
     def _calculate_vjps(
         self,
-        fwd_fields: List[List[mp.DftFields]],
-        adj_fields: List[List[mp.DftFields]],
-        design_variable_shapes: List[Tuple[int, ...]],
+        fwd_fields: list[list[mp.DftFields]],
+        adj_fields: list[list[mp.DftFields]],
+        design_variable_shapes: list[tuple[int, ...]],
         sum_freq_partials: bool = True,
-    ) -> List[onp.ndarray]:
+    ) -> list[onp.ndarray]:
         """Calculates the VJP for a given set of forward and adjoint fields."""
         return utils.calculate_vjps(
             self.simulation,
@@ -216,11 +218,11 @@ class MeepJaxWrapper:
             finite_difference_step=self.finite_difference_step,
         )
 
-    def _initialize_callable(self) -> Callable[[List[jnp.ndarray]], jnp.ndarray]:
+    def _initialize_callable(self) -> Callable[[list[jnp.ndarray]], jnp.ndarray]:
         """Initializes the callable JAX function and registers its VJP."""
 
         @jax.custom_vjp
-        def simulate(design_variables: List[jnp.ndarray]) -> jnp.ndarray:
+        def simulate(design_variables: list[jnp.ndarray]) -> jnp.ndarray:
             monitor_values, _ = self._run_fwd_simulation(design_variables)
             return monitor_values
 
