@@ -21,7 +21,6 @@ import numpy as np
 
 import meep as mp
 
-
 # Allow finite-difference and MPI chunking noise while remaining far below the
 # 70-100% disagreement caused by the regression covered by these tests.
 FD_REL_TOL = 1e-2

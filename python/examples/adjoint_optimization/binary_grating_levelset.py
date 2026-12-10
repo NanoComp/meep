@@ -11,7 +11,8 @@ https://meep.readthedocs.io/en/latest/Python_Tutorials/Adjoint_Solver/#derivativ
 """
 
 from enum import Enum
-from typing import Callable, Tuple
+from typing import Tuple
+from collections.abc import Callable
 
 from autograd.extend import primitive, defvjp
 from autograd import numpy as npa
@@ -22,7 +23,6 @@ import meep as mp
 import meep.adjoint as mpa
 import numpy as np
 from scipy.interpolate import RegularGridInterpolator
-
 
 RESOLUTION_UM = 100
 WAVELENGTH_UM = 0.53
@@ -50,7 +50,7 @@ ny_sim_grid = int(design_region_size.y * RESOLUTION_UM) + 1
 DEBUG_OUTPUT = False
 
 
-def design_region_to_meshgrid(nx: int, ny: int) -> Tuple[np.ndarray, np.ndarray]:
+def design_region_to_meshgrid(nx: int, ny: int) -> tuple[np.ndarray, np.ndarray]:
     """Returns the 2D coordinates of the meshgrid for the design region.
 
     Args:

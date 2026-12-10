@@ -56,9 +56,11 @@ def pw_amp(k, x0):
 src_pt = mp.Vector3(-0.5 * sx + dpml + 0.3 * dsub, 0, 0)
 sources = [
     mp.Source(
-        mp.ContinuousSource(fcen, fwidth=df)
-        if use_cw_solver
-        else mp.GaussianSource(fcen, fwidth=df),
+        (
+            mp.ContinuousSource(fcen, fwidth=df)
+            if use_cw_solver
+            else mp.GaussianSource(fcen, fwidth=df)
+        ),
         component=mp.Ez,
         center=src_pt,
         size=mp.Vector3(0, sy, 0),

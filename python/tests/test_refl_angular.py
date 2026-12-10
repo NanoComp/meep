@@ -31,7 +31,7 @@ class TestReflectanceAngular(ApproxComparisonTestCase):
 
     def reflectance_angular(
         self, theta_deg: float, use_bfast: bool
-    ) -> Tuple[List, List, np.ndarray]:
+    ) -> tuple[list, list, np.ndarray]:
         """Computes properties of the incident and reflected planewave.
 
         Args:

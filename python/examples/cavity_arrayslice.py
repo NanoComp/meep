@@ -65,7 +65,7 @@ plt.plot(x1d, slice1d)
 plt.subplot(1, 2, 2)
 dy = (yMax - yMin) / slice2d.shape[1]
 dx = (xMax - xMin) / slice2d.shape[0]
-(x2d, y2d) = np.mgrid[slice(xMin, xMax, dx), slice(yMin, yMax, dy)]
+x2d, y2d = np.mgrid[slice(xMin, xMax, dx), slice(yMin, yMax, dy)]
 plt.contourf(x2d, y2d, slice2d)
 plt.colorbar()
 plt.show()

@@ -1,5 +1,6 @@
 import warnings
-from typing import Dict, Generator, List, Tuple
+from typing import Dict, List, Tuple
+from collections.abc import Generator
 
 import numpy as onp
 
@@ -50,7 +51,7 @@ def partition_has_duplicate_proc_ids(partition: mp.BinaryPartition) -> bool:
 
 
 def get_total_weight(
-    partition: mp.BinaryPartition, weights_by_proc_id: List[float]
+    partition: mp.BinaryPartition, weights_by_proc_id: list[float]
 ) -> float:
     """Computes the total weights contained within a BinaryPartition subtree.
 
@@ -77,8 +78,8 @@ def get_total_weight(
 
 
 def get_left_right_total_weights(
-    partition: mp.BinaryPartition, weights_by_proc_id: List[float]
-) -> Tuple[float, float]:
+    partition: mp.BinaryPartition, weights_by_proc_id: list[float]
+) -> tuple[float, float]:
     """Computes the total weights contained in left and right subtrees.
 
     Args:
@@ -119,7 +120,7 @@ def pixel_volume(grid_volume: mp.grid_volume) -> int:
 
 def get_total_volume(
     partition: mp.BinaryPartition,
-    chunk_volumes: Tuple[mp.grid_volume],
+    chunk_volumes: tuple[mp.grid_volume],
     chunk_owners: onp.ndarray,
 ) -> float:
     """Computes the total pixel volume in a subtree from associated chunk volumes.
@@ -144,9 +145,9 @@ def get_total_volume(
 
 def get_left_right_total_volumes(
     partition: mp.BinaryPartition,
-    chunk_volumes: Tuple[mp.grid_volume],
+    chunk_volumes: tuple[mp.grid_volume],
     chunk_owners: onp.ndarray,
-) -> Tuple[float, float]:
+) -> tuple[float, float]:
     """Computes the total pixel volume in left and right subtrees.
 
     Args:
@@ -173,9 +174,9 @@ def get_left_right_total_volumes(
 
 def get_grid_volumes_in_tree(
     partition: mp.BinaryPartition,
-    chunk_volumes: Tuple[mp.grid_volume],
+    chunk_volumes: tuple[mp.grid_volume],
     chunk_owners: onp.ndarray,
-) -> List[mp.grid_volume]:
+) -> list[mp.grid_volume]:
     """Fetches a list of grid_volumes contained in a BinaryPartition subtree.
 
     NOTE: If multiple chunks are owned by the same process, this function may
@@ -207,9 +208,9 @@ def get_grid_volumes_in_tree(
 
 def get_total_volume_per_process(
     partition: mp.BinaryPartition,
-    chunk_volumes: Tuple[mp.grid_volume],
+    chunk_volumes: tuple[mp.grid_volume],
     chunk_owners: onp.ndarray,
-) -> Dict[int, float]:
+) -> dict[int, float]:
     """Computes the total pixel volume per process contained in a BinaryPartition.
 
     Args:
@@ -238,9 +239,9 @@ def get_total_volume_per_process(
 
 def get_box_ranges(
     partition: mp.BinaryPartition,
-    chunk_volumes: Tuple[mp.grid_volume],
+    chunk_volumes: tuple[mp.grid_volume],
     chunk_owners: onp.ndarray,
-) -> Tuple[float, float, float, float, float, float]:
+) -> tuple[float, float, float, float, float, float]:
     """Gets the max and min x, y, z dimensions spanned by a partition.
 
     Args:

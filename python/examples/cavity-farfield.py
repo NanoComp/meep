@@ -92,7 +92,7 @@ if mp.am_master():
 
 Hz_mon = sim.get_dft_array(mon, mp.Hz, 0)
 
-(x, y, z, w) = sim.get_array_metadata(dft_cell=mon)
+x, y, z, w = sim.get_array_metadata(dft_cell=mon)
 
 ff = []
 for xc in x:

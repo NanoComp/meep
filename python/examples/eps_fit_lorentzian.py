@@ -16,6 +16,7 @@ Usage:
 The input CSV has three comma-separated columns and no header:
     wavelength (nm), real(n), imag(n)
 """
+
 import argparse
 from typing import Tuple
 
@@ -64,7 +65,7 @@ def lorentzfit(
     eps: np.ndarray,
     tol: float = 1e-15,
     maxeval: int = 25000,
-) -> Tuple[np.ndarray, float]:
+) -> tuple[np.ndarray, float]:
     """Fit Lorentzian parameters to ``eps`` sampled at ``freqs``.
 
     Returns the optimal (non-negative) parameters and the residual sum of
@@ -93,7 +94,7 @@ def fit_medium(
     num_lorentzians: int,
     num_repeat: int,
     seed: int,
-) -> Tuple[mp.Medium, np.ndarray, float]:
+) -> tuple[mp.Medium, np.ndarray, float]:
     """Fit ``num_lorentzians`` terms via ``num_repeat`` random restarts and
     return the resulting `Medium`, the optimal parameters, and the error."""
     rng = np.random.RandomState(seed)

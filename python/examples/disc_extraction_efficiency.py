@@ -11,7 +11,6 @@ import matplotlib.pyplot as plt
 import meep as mp
 import numpy as np
 
-
 RESOLUTION_UM = 50
 WAVELENGTH_UM = 1.0
 N_DISC = 2.4
@@ -141,7 +140,7 @@ def radiation_pattern_flux(radial_flux: np.ndarray) -> float:
     return total_flux
 
 
-def dipole_in_disc(zpos: float, rpos_um: float, m: int) -> Tuple[float, np.ndarray]:
+def dipole_in_disc(zpos: float, rpos_um: float, m: int) -> tuple[float, np.ndarray]:
     """Computes the total flux and radiation pattern of a dipole in a disc.
 
     Args:

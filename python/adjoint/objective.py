@@ -2,9 +2,11 @@
 A collection of objects and helper methods for defining objective functions
 used in topology optimization.
 """
+
 import abc
 from collections import namedtuple
-from typing import Callable, List, Optional
+from typing import List, Optional
+from collections.abc import Callable
 
 import numpy as np
 from meep.simulation import py_v3_to_vec, FluxData, NearToFarData
@@ -162,12 +164,12 @@ class EigenmodeCoefficient(ObjectiveQuantity):
         sim: mp.Simulation,
         volume: mp.Volume,
         mode: int,
-        forward: Optional[bool] = True,
-        kpoint_func: Optional[Callable] = None,
-        kpoint_func_overlap_idx: Optional[int] = 0,
-        decimation_factor: Optional[int] = 0,
-        subtracted_dft_fields: Optional[FluxData] = None,
-        **kwargs
+        forward: bool | None = True,
+        kpoint_func: Callable | None = None,
+        kpoint_func_overlap_idx: int | None = 0,
+        decimation_factor: int | None = 0,
+        subtracted_dft_fields: FluxData | None = None,
+        **kwargs,
     ):
         """Initialize an instance of a differentiable frequency-dependent
         eigenmode coefficient.
@@ -313,9 +315,9 @@ class FourierFields(ObjectiveQuantity):
         sim: mp.Simulation,
         volume: mp.Volume,
         component: int,
-        yee_grid: Optional[bool] = False,
-        decimation_factor: Optional[int] = 0,
-        subtracted_dft_fields: Optional[FluxData] = None,
+        yee_grid: bool | None = False,
+        decimation_factor: int | None = 0,
+        subtracted_dft_fields: FluxData | None = None,
     ):
         """Initialize an instance of differentiable Fourier fields instance.
 
@@ -403,7 +405,7 @@ class FourierFields(ObjectiveQuantity):
                 src = FilteredSource(
                     time_src.frequency, self._frequencies, scale, self.sim.fields.dt
                 )
-                (num_basis, num_pts) = src.nodes.shape
+                num_basis, num_pts = src.nodes.shape
                 for basis_i in range(num_basis):
                     sources += [
                         mp.IndexedSource(
@@ -438,11 +440,11 @@ class Near2FarFields(ObjectiveQuantity):
     def __init__(
         self,
         sim: mp.Simulation,
-        Near2FarRegions: List[mp.Near2FarRegion],
-        far_pts: List[mp.Vector3],
-        nperiods: Optional[int] = 1,
-        decimation_factor: Optional[int] = 0,
-        norm_near_fields: Optional[NearToFarData] = None,
+        Near2FarRegions: list[mp.Near2FarRegion],
+        far_pts: list[mp.Vector3],
+        nperiods: int | None = 1,
+        decimation_factor: int | None = 0,
+        norm_near_fields: NearToFarData | None = None,
         greencyl_tol: float = 1e-3,
     ):
         """Initialize an instance of differentiable Fourier fields instance.
@@ -519,7 +521,7 @@ class Near2FarFields(ObjectiveQuantity):
                     scale,
                     self.sim.fields.dt,
                 )
-                (num_basis, num_pts) = src.nodes.shape
+                num_basis, num_pts = src.nodes.shape
                 for basis_i in range(num_basis):
                     sources += [
                         mp.IndexedSource(

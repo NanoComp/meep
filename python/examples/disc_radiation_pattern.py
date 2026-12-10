@@ -12,7 +12,6 @@ import matplotlib.pyplot as plt
 import meep as mp
 import numpy as np
 
-
 RESOLUTION_UM = 100
 PML_UM = 0.5
 AIR_UM = 1.0
@@ -134,7 +133,7 @@ def radiation_pattern(sim: mp.Simulation, n2f_mon: mp.DftNear2Far) -> np.ndarray
     return flux_r
 
 
-def disc_radiated_flux(disc_um: float, source_zpos: float) -> Tuple[float, float]:
+def disc_radiated_flux(disc_um: float, source_zpos: float) -> tuple[float, float]:
     """Computes the  radiated flux from a "ring" current source within a disc.
 
     Args:

@@ -77,13 +77,13 @@ class MeepTimingMeasurements:
 
     def __init__(
         self,
-        measurements: Dict[str, List[float]],
+        measurements: dict[str, list[float]],
         elapsed_time: float,
         num_time_steps: int,
-        time_per_step: List[float],
-        dft_relative_change: List[float],
-        overlap_relative_change: List[float],
-        relative_energy: List[float],
+        time_per_step: list[float],
+        dft_relative_change: list[float],
+        overlap_relative_change: list[float],
+        relative_energy: list[float],
     ):
         self.measurements = measurements
         self.elapsed_time = elapsed_time
@@ -97,11 +97,11 @@ class MeepTimingMeasurements:
     def new_from_simulation(
         cls,
         sim: mp.Simulation,
-        elapsed_time: Optional[float] = -1,
-        time_per_step: Optional[List[float]] = None,
-        dft_relative_change: Optional[List[float]] = None,
-        overlap_relative_change: Optional[List[float]] = None,
-        relative_energy: Optional[List[float]] = None,
+        elapsed_time: float | None = -1,
+        time_per_step: list[float] | None = None,
+        dft_relative_change: list[float] | None = None,
+        overlap_relative_change: list[float] | None = None,
+        relative_energy: list[float] | None = None,
     ) -> "MeepTimingMeasurements":
         """Creates a new `MeepTimingMeasurements` from a Meep simulation object.
 
@@ -143,17 +143,17 @@ class MeepTimingMeasurements:
             elapsed_time=elapsed_time,
             num_time_steps=get_current_time_step(sim),
             time_per_step=time_per_step if time_per_step is not None else [],
-            dft_relative_change=dft_relative_change
-            if dft_relative_change is not None
-            else [],
-            overlap_relative_change=overlap_relative_change
-            if overlap_relative_change is not None
-            else [],
+            dft_relative_change=(
+                dft_relative_change if dft_relative_change is not None else []
+            ),
+            overlap_relative_change=(
+                overlap_relative_change if overlap_relative_change is not None else []
+            ),
             relative_energy=relative_energy if relative_energy is not None else [],
         )
 
     @property
-    def measurement_names(self) -> List[str]:
+    def measurement_names(self) -> list[str]:
         return list(self.measurements)
 
     @property

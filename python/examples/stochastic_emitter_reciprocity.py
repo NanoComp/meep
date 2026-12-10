@@ -1,5 +1,5 @@
 """A demonstration of computing the flux emitted in a single direction from a
-   collection of dipole emitters in an LED-like structure using reciprocity.
+collection of dipole emitters in an LED-like structure using reciprocity.
 """
 
 from typing import List
@@ -62,7 +62,7 @@ def substrate_geometry(is_textured: bool):
     return geometry
 
 
-def forward(n: int, rt: int, is_textured: bool) -> [List, np.ndarray]:
+def forward(n: int, rt: int, is_textured: bool) -> [list, np.ndarray]:
     """Computes the Poynting flux in the +y direction in air
     given a point dipole source positioned somewhere along a
     line in the middle of the high-index substrate.
@@ -116,7 +116,7 @@ def forward(n: int, rt: int, is_textured: bool) -> [List, np.ndarray]:
     return freqs, flux
 
 
-def backward(rt: int, is_textured: bool) -> [List, np.ndarray]:
+def backward(rt: int, is_textured: bool) -> [list, np.ndarray]:
     """Computes the Poynting flux spectrum of the dipole emission using
        an overlap integral of the DFT fields from a line monitor in the
        high-index substrate given a planewave source in air propagating

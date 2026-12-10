@@ -205,10 +205,7 @@ for k in range(len(num_cells)):
     gdc_list = []
     for j in range(-num_cells[k], num_cells[k] + 1):
         phase_local = (
-            2
-            * np.pi
-            / lcen
-            * (focal_length - ((j * gp) ** 2 + focal_length**2) ** 0.5)
+            2 * np.pi / lcen * (focal_length - ((j * gp) ** 2 + focal_length**2) ** 0.5)
         )  # local phase at the center of the j'th unit cell
         phase_mod = phase_local % (-2 * np.pi)  # restrict phase to [-2*pi,0]
         if phase_mod > mode_phase_interp.max():

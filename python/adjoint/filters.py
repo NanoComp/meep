@@ -11,7 +11,7 @@ import numpy as np
 from autograd import numpy as npa
 from scipy import signal, special
 
-ArrayLikeType = Union[List, Tuple, np.ndarray]
+ArrayLikeType = Union[list, tuple, np.ndarray]
 
 
 def _centered(arr: np.ndarray, newshape: ArrayLikeType) -> np.ndarray:
@@ -138,13 +138,13 @@ def convolve_design_weights_and_kernel(
     Returns:
         The convolution of the design weights with the kernel as a 2d array.
     """
-    (sx, sy) = x.shape
+    sx, sy = x.shape
 
     if periodic_axes is None:
         h = _quarter_to_full_kernel(h, 3 * np.array([sx, sy]))
         x = _edge_pad(x, ((sx, sx), (sy, sy)))
     else:
-        (kx, ky) = h.shape
+        kx, ky = h.shape
 
         npx = int(
             np.ceil((2 * kx - 1) / sx)
@@ -332,9 +332,7 @@ def conic_filter(
     """
     Nx, Ny, X, Y = mesh_grid(radius, Lx, Ly, resolution, periodic_axes)
     x = x.reshape(Nx, Ny)  # Ensure the input is 2d
-    h = npa.where(
-        X**2 + Y**2 < radius**2, (1 - np.sqrt(abs(X**2 + Y**2)) / radius), 0
-    )
+    h = npa.where(X**2 + Y**2 < radius**2, (1 - np.sqrt(abs(X**2 + Y**2)) / radius), 0)
     return convolve_design_weights_and_kernel(x, h, periodic_axes)
 
 

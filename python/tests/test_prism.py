@@ -94,9 +94,9 @@ class TestPrism(unittest.TestCase):
         sim = mp.Simulation(
             cell_size=cell,
             geometry=geometry,
-            symmetries=[mp.Mirror(direction=mp.X), mp.Mirror(direction=mp.Y)]
-            if sym
-            else [],
+            symmetries=(
+                [mp.Mirror(direction=mp.X), mp.Mirror(direction=mp.Y)] if sym else []
+            ),
             resolution=resolution,
         )
 
@@ -118,9 +118,9 @@ class TestPrism(unittest.TestCase):
         sim = mp.Simulation(
             cell_size=cell,
             geometry=geometry,
-            symmetries=[mp.Mirror(direction=mp.X), mp.Mirror(direction=mp.Y)]
-            if sym
-            else [],
+            symmetries=(
+                [mp.Mirror(direction=mp.X), mp.Mirror(direction=mp.Y)] if sym else []
+            ),
             resolution=resolution,
         )
 
