@@ -7,7 +7,6 @@ import matplotlib.pyplot as plt
 from mpl_toolkits.axes_grid1 import make_axes_locatable
 import numpy as np
 
-
 NUM_POLAR = 30
 NUM_AZIMUTH = 50
 

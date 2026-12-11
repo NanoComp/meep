@@ -1,6 +1,5 @@
 """Verfies boundary conditions for a 1D cell using a 3D simulation."""
 
-
 import math
 from typing import Tuple
 import unittest
@@ -11,7 +10,7 @@ import numpy as np
 
 class TestBoundaries1D(unittest.TestCase):
     @classmethod
-    def setUp(cls):
+    def setUpClass(cls):
         cls.resolution_um = 100
         cls.pml_um = 1.0
         cls.bulk_um = 10.0
@@ -78,7 +77,7 @@ class TestBoundaries1D(unittest.TestCase):
 
         return flux_z
 
-    def planewave_wavevector(self, polar_rad: float) -> Tuple[float, float, float]:
+    def planewave_wavevector(self, polar_rad: float) -> tuple[float, float, float]:
         """Returns the wavevector of the outgoing planewave in free space.
 
         Args:

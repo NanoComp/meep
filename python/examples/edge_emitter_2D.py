@@ -7,7 +7,6 @@ import meep as mp
 import matplotlib.pyplot as plt
 import numpy as np
 
-
 RESOLUTION_UM = 25
 WAVELENGTH_UM = 1.0
 CLADDING_UM = 0.5
@@ -28,7 +27,7 @@ DEBUG_OUTPUT = 0
 
 def line_current_in_cleaved_stack(
     dipole_pol: str, dipole_pos_um: float, kz: float
-) -> Tuple[float, float]:
+) -> tuple[float, float]:
     """Computes the flux of a line current in a cleaved multilayer stack.
 
     Args:

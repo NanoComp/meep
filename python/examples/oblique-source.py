@@ -36,9 +36,11 @@ eig_src = True  # eigenmode (True) or constant-amplitude (False) source
 if eig_src:
     sources = [
         mp.EigenModeSource(
-            src=mp.GaussianSource(fsrc, fwidth=0.2 * fsrc)
-            if compute_flux
-            else mp.ContinuousSource(fsrc),
+            src=(
+                mp.GaussianSource(fsrc, fwidth=0.2 * fsrc)
+                if compute_flux
+                else mp.ContinuousSource(fsrc)
+            ),
             center=mp.Vector3(),
             size=mp.Vector3(y=3 * w),
             direction=mp.NO_DIRECTION,
@@ -51,9 +53,11 @@ if eig_src:
 else:
     sources = [
         mp.Source(
-            src=mp.GaussianSource(fsrc, fwidth=0.2 * fsrc)
-            if compute_flux
-            else mp.ContinuousSource(fsrc),
+            src=(
+                mp.GaussianSource(fsrc, fwidth=0.2 * fsrc)
+                if compute_flux
+                else mp.ContinuousSource(fsrc)
+            ),
             center=mp.Vector3(),
             size=mp.Vector3(y=3 * w),
             component=mp.Ez,

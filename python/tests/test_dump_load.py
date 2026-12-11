@@ -1,20 +1,11 @@
-import itertools
 import os
-import re
-import sys
 import unittest
-import warnings
 
 import h5py
 import numpy as np
 from utils import ApproxComparisonTestCase
 
 import meep as mp
-
-try:
-    unicode
-except NameError:
-    unicode = str
 
 
 def _gv_signature(gv):
@@ -29,198 +20,156 @@ def _gv_signature(gv):
     )
 
 
-class TestLoadDump(ApproxComparisonTestCase):
+def _structure_setup(dim):
+    """Simulation parameters for the dump/load structure tests in 2d or 3d.
 
-    fname_base = re.sub(r"\.py$", "", os.path.split(sys.argv[0])[1])
-    fname = fname_base + "-ez-000200.00.h5"
-
-    def setUp(self):
-        print(f"Running {self._testMethodName}")
-
-    @classmethod
-    def setUpClass(cls):
-        cls.temp_dir = mp.make_output_directory()
-        print(f"Saving temp files to dir: {cls.temp_dir}")
-
-    @classmethod
-    def tearDownClass(cls):
-        mp.delete_directory(cls.temp_dir)
-
-    # Tests various combinations of dumping/loading structure & chunk layout in 2d.
-    def _load_dump_structure_2d(
-        self, chunk_file=False, chunk_sim=False, single_parallel_file=True
-    ):
+    Returns (common_kwargs, structure_kwargs, component, sample_point):
+    common_kwargs are passed to both the reference and the restored
+    simulation; structure_kwargs (geometry etc.) only to the reference
+    simulation, since the restored one gets its structure from the dump.
+    """
+    if dim == 2:
         from meep.materials import Al
 
-        resolution = 50
-        cell = mp.Vector3(5, 5)
-        sources = mp.Source(
-            src=mp.GaussianSource(1, fwidth=0.2), center=mp.Vector3(), component=mp.Ez
-        )
         one_by_one = mp.Vector3(1, 1, mp.inf)
-        geometry = [
-            mp.Block(material=Al, center=mp.Vector3(), size=one_by_one),
-            mp.Block(
-                material=mp.Medium(epsilon=13), center=mp.Vector3(1), size=one_by_one
-            ),
-        ]
-        pml_layers = [mp.PML(0.5)]
-
-        symmetries = [mp.Mirror(mp.Y)]
-
-        sim1 = mp.Simulation(
-            resolution=resolution,
-            cell_size=cell,
-            boundary_layers=pml_layers,
-            geometry=geometry,
-            symmetries=symmetries,
-            sources=[sources],
+        common = dict(
+            resolution=50,
+            cell_size=mp.Vector3(5, 5),
+            boundary_layers=[mp.PML(0.5)],
+            symmetries=[mp.Mirror(mp.Y)],
+            sources=[
+                mp.Source(
+                    src=mp.GaussianSource(1, fwidth=0.2),
+                    center=mp.Vector3(),
+                    component=mp.Ez,
+                )
+            ],
         )
-
-        sample_point = mp.Vector3(0.12, -0.29)
-        ref_field_points = []
-
-        def get_ref_field_point(sim):
-            p = sim.get_field_point(mp.Ez, sample_point)
-            ref_field_points.append(p.real)
-
-        sim1.run(mp.at_every(5, get_ref_field_point), until=50)
-
-        dump_dirname = os.path.join(self.temp_dir, "test_load_dump_structure")
-        sim1.dump(
-            dump_dirname,
-            dump_structure=True,
-            dump_fields=False,
-            single_parallel_file=single_parallel_file,
+        structure = dict(
+            geometry=[
+                mp.Block(material=Al, center=mp.Vector3(), size=one_by_one),
+                mp.Block(
+                    material=mp.Medium(epsilon=13),
+                    center=mp.Vector3(1),
+                    size=one_by_one,
+                ),
+            ]
         )
+        return common, structure, mp.Ez, mp.Vector3(0.12, -0.29)
 
-        dump_chunk_fname = None
-        chunk_layout = None
-        if chunk_file:
-            dump_chunk_fname = os.path.join(dump_dirname, "chunk_layout.h5")
-            sim1.dump_chunk_layout(dump_chunk_fname)
-            chunk_layout = dump_chunk_fname
-        if chunk_sim:
-            chunk_layout = sim1
+    from meep.materials import aSi
 
-        sim = mp.Simulation(
-            resolution=resolution,
-            cell_size=cell,
-            boundary_layers=pml_layers,
-            sources=[sources],
-            symmetries=symmetries,
-            chunk_layout=chunk_layout,
-        )
-        sim.load(
-            dump_dirname,
-            load_structure=True,
-            load_fields=False,
-            single_parallel_file=single_parallel_file,
-        )
-        field_points = []
-
-        def get_field_point(sim):
-            p = sim.get_field_point(mp.Ez, sample_point)
-            field_points.append(p.real)
-
-        sim.run(mp.at_every(5, get_field_point), until=50)
-
-        for ref_pt, pt in zip(ref_field_points, field_points):
-            self.assertAlmostEqual(ref_pt, pt)
-
-    def test_load_dump_structure_2d(self):
-        self._load_dump_structure_2d()
-
-    @unittest.skipIf(
-        not mp.with_mpi() or mp.count_processors() < 2,
-        "MPI specific test (requires mpirun with more than 1 process)",
+    one_by_one_by_one = mp.Vector3(1, 1, 1)
+    common = dict(
+        resolution=15,
+        cell_size=mp.Vector3(2.3, 2.1, 2.7),
+        k_point=mp.Vector3(0.4, -1.3, 0.7),
+        boundary_layers=[mp.Absorber(0.2)],
+        sources=[
+            mp.Source(
+                src=mp.GaussianSource(2.5, fwidth=0.1),
+                center=mp.Vector3(),
+                component=mp.Hy,
+            )
+        ],
     )
-    def test_load_dump_structure_sharded_2d(self):
-        self._load_dump_structure_2d(single_parallel_file=False)
-
-    def test_load_dump_chunk_layout_file_2d(self):
-        self._load_dump_structure_2d(chunk_file=True)
-
-    def test_load_dump_chunk_layout_sim_2d(self):
-        self._load_dump_structure_2d(chunk_sim=True)
-
-    # Tests various combinations of dumping/loading structure & chunk layout in 3d.
-    def _load_dump_structure_3d(
-        self, chunk_file=False, chunk_sim=False, single_parallel_file=True
-    ):
-        from meep.materials import aSi
-
-        resolution = 15
-        cell = mp.Vector3(2.3, 2.1, 2.7)
-        sources = mp.Source(
-            src=mp.GaussianSource(2.5, fwidth=0.1), center=mp.Vector3(), component=mp.Hy
-        )
-        one_by_one_by_one = mp.Vector3(1, 1, 1)
-        geometry = [
+    structure = dict(
+        geometry=[
             mp.Block(
                 material=mp.Medium(index=2.3),
                 center=mp.Vector3(),
                 size=one_by_one_by_one,
             ),
             mp.Block(material=aSi, center=mp.Vector3(1), size=one_by_one_by_one),
-        ]
-        default_material = mp.Medium(index=1.4)
-        boundary_layers = [mp.Absorber(0.2)]
-        k_point = mp.Vector3(0.4, -1.3, 0.7)
+        ],
+        default_material=mp.Medium(index=1.4),
+    )
+    return common, structure, mp.Hy, mp.Vector3(0.73, -0.33, 0.61)
 
-        if mp.count_processors() == 2:
-            chunk_layout = mp.BinaryPartition(data=[(mp.Z, 0), 0, 1])
-        else:
-            chunk_layout = None
 
+def _default_chunk_layout(dim):
+    if dim == 3 and mp.count_processors() == 2:
+        return mp.BinaryPartition(data=[(mp.Z, 0), 0, 1])
+    return None
+
+
+class TestLoadDump(ApproxComparisonTestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temp_dir = mp.make_output_directory()
+        print(f"Saving temp files to dir: {cls.temp_dir}")
+        # (dim, single_parallel_file) -> reference run of the structure tests
+        cls._structure_refs = {}
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._structure_refs.clear()
+        mp.delete_directory(cls.temp_dir)
+
+    def _structure_reference(self, dim, single_parallel_file):
+        """Runs the reference simulation and dumps its structure and chunk layout.
+
+        The reference run does not depend on how the structure is later
+        restored, so it is computed once per (dim, single_parallel_file) and
+        shared by the plain, chunk-layout-file and chunk-layout-sim variants.
+
+        Returns (sim1, ref_field_points, dump_dirname, chunk_layout_fname).
+        """
+        key = (dim, single_parallel_file)
+        if key in self._structure_refs:
+            return self._structure_refs[key]
+
+        common, structure, component, sample_point = _structure_setup(dim)
         sim1 = mp.Simulation(
-            resolution=resolution,
-            cell_size=cell,
-            k_point=k_point,
-            geometry=geometry,
-            boundary_layers=boundary_layers,
-            default_material=default_material,
-            sources=[sources],
-            chunk_layout=chunk_layout,
+            chunk_layout=_default_chunk_layout(dim), **common, **structure
         )
 
-        sample_point = mp.Vector3(0.73, -0.33, 0.61)
         ref_field_points = []
 
         def get_ref_field_point(sim):
-            p = sim.get_field_point(mp.Hy, sample_point)
+            p = sim.get_field_point(component, sample_point)
             ref_field_points.append(p.real)
 
         sim1.run(mp.at_every(5, get_ref_field_point), until=50)
 
-        dump_dirname = os.path.join(self.temp_dir, "test_load_dump_structure")
+        suffix = "single" if single_parallel_file else "sharded"
+        dump_dirname = os.path.join(
+            self.temp_dir, f"test_load_dump_structure_{dim}d_{suffix}"
+        )
         sim1.dump(
             dump_dirname,
             dump_structure=True,
             dump_fields=False,
             single_parallel_file=single_parallel_file,
         )
+        chunk_layout_fname = os.path.join(dump_dirname, "chunk_layout.h5")
+        sim1.dump_chunk_layout(chunk_layout_fname)
 
-        dump_chunk_fname = None
+        ref = (sim1, ref_field_points, dump_dirname, chunk_layout_fname)
+        self._structure_refs[key] = ref
+        return ref
+
+    # Tests various combinations of dumping/loading structure and chunk layout.
+    def _load_dump_structure(
+        self, dim, chunk_file=False, chunk_sim=False, single_parallel_file=True
+    ):
+        (
+            sim1,
+            ref_field_points,
+            dump_dirname,
+            chunk_layout_fname,
+        ) = self._structure_reference(dim, single_parallel_file)
+        common, _, component, sample_point = _structure_setup(dim)
+
         chunk_layout = None
         if chunk_file:
-            dump_chunk_fname = os.path.join(dump_dirname, "chunk_layout.h5")
-            sim1.dump_chunk_layout(dump_chunk_fname)
-            chunk_layout = dump_chunk_fname
+            chunk_layout = chunk_layout_fname
         if chunk_sim:
             chunk_layout = sim1
+        if chunk_layout is None:
+            chunk_layout = _default_chunk_layout(dim)
 
-        if chunk_layout is None and mp.count_processors() == 2:
-            chunk_layout = mp.BinaryPartition(data=[(mp.Z, 0), 0, 1])
-
-        sim = mp.Simulation(
-            resolution=resolution,
-            cell_size=cell,
-            sources=[sources],
-            k_point=k_point,
-            boundary_layers=boundary_layers,
-            chunk_layout=chunk_layout,
-        )
+        sim = mp.Simulation(chunk_layout=chunk_layout, **common)
         sim.load(
             dump_dirname,
             load_structure=True,
@@ -230,31 +179,48 @@ class TestLoadDump(ApproxComparisonTestCase):
         field_points = []
 
         def get_field_point(sim):
-            p = sim.get_field_point(mp.Hy, sample_point)
+            p = sim.get_field_point(component, sample_point)
             field_points.append(p.real)
 
         sim.run(mp.at_every(5, get_field_point), until=50)
 
+        self.assertEqual(len(field_points), len(ref_field_points))
         for ref_pt, pt in zip(ref_field_points, field_points):
             self.assertAlmostEqual(ref_pt, pt)
 
+    def test_load_dump_structure_2d(self):
+        self._load_dump_structure(2)
+
+    @unittest.skipIf(
+        not mp.with_mpi() or mp.count_processors() < 2,
+        "MPI specific test (requires mpirun with more than 1 process)",
+    )
+    def test_load_dump_structure_sharded_2d(self):
+        self._load_dump_structure(2, single_parallel_file=False)
+
+    def test_load_dump_chunk_layout_file_2d(self):
+        self._load_dump_structure(2, chunk_file=True)
+
+    def test_load_dump_chunk_layout_sim_2d(self):
+        self._load_dump_structure(2, chunk_sim=True)
+
     def test_load_dump_structure_3d(self):
-        self._load_dump_structure_3d()
+        self._load_dump_structure(3)
 
     @unittest.skipIf(
         not mp.with_mpi() or mp.count_processors() < 2,
         "MPI specific test (requires mpirun with more than 1 process)",
     )
     def test_load_dump_structure_sharded_3d(self):
-        self._load_dump_structure_3d(single_parallel_file=False)
+        self._load_dump_structure(3, single_parallel_file=False)
 
     def test_load_dump_chunk_layout_file_3d(self):
-        self._load_dump_structure_3d(chunk_file=True)
+        self._load_dump_structure(3, chunk_file=True)
 
     def test_load_dump_chunk_layout_sim_3d(self):
-        self._load_dump_structure_3d(chunk_sim=True)
+        self._load_dump_structure(3, chunk_sim=True)
 
-    # Tests dumping/loading of fields & structure in 2d.
+    # Tests dumping/loading of fields and structure in 2d.
     def _load_dump_fields_2d(self, single_parallel_file=True):
         resolution = 50
         cell = mp.Vector3(5, 5)
@@ -373,7 +339,7 @@ class TestLoadDump(ApproxComparisonTestCase):
     def test_load_dump_fields_sharded_2d(self):
         self._load_dump_fields_2d(single_parallel_file=False)
 
-    # Tests dumping/loading of fields & structure in 3d.
+    # Tests dumping/loading of fields and structure in 3d.
     def _load_dump_fields_3d(self, single_parallel_file=True):
         resolution = 15
         cell = mp.Vector3(2.6, 2.2, 2.3)

@@ -9,7 +9,6 @@ import matplotlib.pyplot as plt
 import meep as mp
 import numpy as np
 
-
 RESOLUTION_UM = 50
 WAVELENGTH_UM = 1.0
 NUM_POLAR = 30
@@ -79,7 +78,7 @@ def planewave_in_vacuum(dipole_pol: str, kx: float, ky: float, kz: float) -> flo
     return flux_z
 
 
-def spherical_to_cartesian(polar_rad, azimuth_rad) -> Tuple[float, float, float]:
+def spherical_to_cartesian(polar_rad, azimuth_rad) -> tuple[float, float, float]:
     """Converts a point on the unit sphere from spherical to Cartesian coords.
 
     Args:

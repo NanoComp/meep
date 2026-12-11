@@ -16,8 +16,8 @@ from meep.simulation import Simulation, Volume
 from matplotlib.axes import Axes
 from matplotlib.colors import Colormap
 from matplotlib.figure import Figure
-from typing import Callable, Union, Any, Tuple, List, Optional
-
+from typing import Union, Any, Tuple, List, Optional
+from collections.abc import Callable
 
 # ------------------------------------------------------- #
 # Visualization
@@ -55,7 +55,9 @@ default_field_parameters = {
 
 default_eps_parameters = {
     "interpolation": "spline36",
+    "interpolation_stage": "rgba",
     "cmap": "binary",
+    "cmap_negative": "YlOrBr",
     "alpha": 1.0,
     "contour": False,
     "contour_linewidth": 1,
@@ -199,7 +201,7 @@ def place_label(
     y: float,
     centerx: float,
     centery: float,
-    label_parameters: Optional[dict] = None,
+    label_parameters: dict | None = None,
 ) -> Axes:
 
     if label_parameters is None:
@@ -269,7 +271,7 @@ def get_default_frequency(sim: Simulation) -> float:
 # Returns the intersection points of two Volumes.
 # Volumes must be a line, plane, or rectangular prism
 # (since they are volume objects)
-def intersect_volume_volume(volume1: Volume, volume2: Volume) -> List[Vector3]:
+def intersect_volume_volume(volume1: Volume, volume2: Volume) -> list[Vector3]:
     # volume1 ............... [volume]
     # volume2 ............... [volume]
 
@@ -335,7 +337,7 @@ def intersect_volume_volume(volume1: Volume, volume2: Volume) -> List[Vector3]:
 # Not only do we need to check for all of these possibilities, but we also need
 # to check if the user accidentally specifies a plane that stretches beyond the
 # simulation domain.
-def get_2D_dimensions(sim: Simulation, output_plane: Volume) -> Tuple[Vector3, Vector3]:
+def get_2D_dimensions(sim: Simulation, output_plane: Volume) -> tuple[Vector3, Vector3]:
     # Pull correct plane from user
     if output_plane:
         plane_center, plane_size = (output_plane.center, output_plane.size)
@@ -380,7 +382,7 @@ def get_2D_dimensions(sim: Simulation, output_plane: Volume) -> Tuple[Vector3, V
 
 def box_vertices(
     box_center: Vector3, box_size: Vector3, is_cylindrical: bool = False
-) -> Tuple[float, float, float, float, float, float]:
+) -> tuple[float, float, float, float, float, float]:
     # in cylindrical coordinates, radial (R) axis
     # is in the range (0,R) rather than (-R/2,+R/2)
     # as in Cartesian coordinates.
@@ -404,9 +406,9 @@ def plot_volume(
     sim: Simulation,
     ax: Axes,
     volume: Volume,
-    output_plane: Optional[Volume] = None,
-    plotting_parameters: Optional[dict] = None,
-    label: Optional[str] = None,
+    output_plane: Volume | None = None,
+    plotting_parameters: dict | None = None,
+    label: str | None = None,
 ) -> Axes:
     import matplotlib.patches as patches
     from matplotlib import pyplot as plt
@@ -562,7 +564,7 @@ def plot_volume(
     return ax
 
 
-def _get_colormap(cmap: Union[str, Colormap]) -> Colormap:
+def _get_colormap(cmap: str | Colormap) -> Colormap:
     """Return a Colormap object given a colormap name or Colormap object."""
     import matplotlib as mpl
 
@@ -574,13 +576,64 @@ def _get_colormap(cmap: Union[str, Colormap]) -> Colormap:
         return mpl.cm.get_cmap(cmap)  # matplotlib < 3.5
 
 
-def _add_colorbar(
-    ax: Axes,
-    cmap: Union[str, Colormap],
+def _eps_norm_and_cmap(
+    cmap: str | Colormap,
+    cmap_negative: str | Colormap,
     vmin: float,
     vmax: float,
-    default_label: Optional[str] = None,
-    colorbar_parameters: Optional[dict] = None,
+) -> tuple[Any, Colormap]:
+    """Return a (norm, colormap) pair for plotting the permittivity eps.
+
+    eps >= 1 is drawn with `cmap`, running from its low end (white for the
+    default 'binary') at eps = 1 to its high end at vmax. eps < 1, e.g. the
+    negative Re(eps) of a metal in the optical regime, is a qualitiatively
+    different regime and is drawn with the separate colormap `cmap_negative`,
+    running from its low end just below eps = 1 to its high end at vmin.
+    Vacuum (eps = 1) is thus the only permittivity drawn in the low-end color
+    of `cmap`. The two sides of eps = 1 are scaled independently so that
+    neither is washed out by the other.
+    """
+    import matplotlib as mpl
+
+    pos = _get_colormap(cmap)
+    if vmin >= 1:  # if all eps == 1, use an arbitrary upper limit
+        return mpl.colors.Normalize(vmin=1, vmax=vmax if vmax > 1 else 2), copy.copy(
+            pos
+        )
+
+    n = 256
+    neg = _get_colormap(cmap_negative)
+    neg_colors = neg(np.linspace(1, 0, n))  # high end at vmin -> low end near 1
+    name = f"{pos.name}_{neg.name}"
+
+    if vmax > 1:
+        # TwoSlopeNorm maps vmin -> 0, 1 -> 0.5 (exactly) and vmax -> 1. A
+        # value of exactly 0.5 indexes the first color of the upper half, i.e.
+        # the low end of `cmap`, where any eps < 1 falls in the lower half.
+        combined = mpl.colors.ListedColormap(
+            np.vstack((neg_colors, pos(np.linspace(0, 1, n)))), name=name
+        )
+        return mpl.colors.TwoSlopeNorm(vcenter=1, vmin=vmin, vmax=vmax), combined
+
+    # vmax <= 1: eps = 1 lies just above the range of the norm and is therefore
+    # drawn in the "over" color, set to the low end of `cmap`. The margin must
+    # exceed the roundoff error of the normalization (a single ulp below 1 is
+    # not enough) and is otherwise negligible.
+    negative_only = mpl.colors.ListedColormap(neg_colors, name=name).with_extremes(
+        over=pos(0.0)
+    )
+    vmax_norm = 1.0 - 1e-12 * (1.0 - vmin)
+    return mpl.colors.Normalize(vmin=vmin, vmax=vmax_norm), negative_only
+
+
+def _add_colorbar(
+    ax: Axes,
+    cmap: str | Colormap,
+    vmin: float,
+    vmax: float,
+    default_label: str | None = None,
+    colorbar_parameters: dict | None = None,
+    norm: Any | None = None,
 ) -> None:
     """Add a colorbar to the parent Figure of 'ax' by creating an additional Axes."""
     import matplotlib as mpl
@@ -597,7 +650,7 @@ def _add_colorbar(
 
     # Create a map between field/eps values and colors in the colormap.
     sm = mpl.cm.ScalarMappable(
-        norm=mpl.colors.Normalize(vmin, vmax),
+        norm=norm if norm is not None else mpl.colors.Normalize(vmin, vmax),
         cmap=_get_colormap(cmap),
     )
 
@@ -615,13 +668,13 @@ def _add_colorbar(
 
 def plot_eps(
     sim: Simulation,
-    ax: Optional[Axes] = None,
-    output_plane: Optional[Volume] = None,
-    eps_parameters: Optional[dict] = None,
-    colorbar_parameters: Optional[dict] = None,
-    frequency: Optional[float] = None,
+    ax: Axes | None = None,
+    output_plane: Volume | None = None,
+    eps_parameters: dict | None = None,
+    colorbar_parameters: dict | None = None,
+    frequency: float | None = None,
     label_geometry: bool = False,
-) -> Union[Axes, Any]:
+) -> Axes | Any:
     # consolidate plotting parameters
     if eps_parameters is None:
         eps_parameters = copy.copy(default_eps_parameters)
@@ -703,7 +756,22 @@ def plot_eps(
         eps_data = np.ma.masked_where(
             ~np.isfinite(eps_data) | (eps_data <= -mp.inf), eps_data
         )
-        cmap = copy.copy(_get_colormap(eps_parameters["cmap"]))
+        finite_eps = eps_data.compressed()
+        vmin = np.amin(finite_eps) if finite_eps.size else 1.0
+        vmax = np.amax(finite_eps) if finite_eps.size else 1.0
+
+        # Draw eps >= 1 with `cmap` and eps < 1 (e.g. the negative Re(eps) of
+        # dispersive metals) with `cmap_negative`, such that vacuum (eps = 1)
+        # is the only permittivity drawn in the low-end color of `cmap` (white
+        # for the default 'binary'). A user-specified norm/vmin/vmax takes
+        # precedence, in which case `cmap` alone is used.
+        if not any(k in eps_parameters for k in ("norm", "vmin", "vmax")):
+            norm, cmap = _eps_norm_and_cmap(
+                eps_parameters["cmap"], eps_parameters["cmap_negative"], vmin, vmax
+            )
+            eps_parameters["norm"] = norm
+        else:
+            cmap = copy.copy(_get_colormap(eps_parameters["cmap"]))
         cmap.set_bad(color=eps_parameters["pec_color"])
         eps_parameters["cmap"] = cmap
 
@@ -721,14 +789,14 @@ def plot_eps(
             ax.imshow(eps_data, extent=extent, **filter_dict(eps_parameters, ax.imshow))
 
         if eps_parameters["colorbar"]:
-            finite_eps = eps_data.compressed()
             _add_colorbar(
                 ax=ax,
                 cmap=eps_parameters["cmap"],
-                vmin=np.amin(finite_eps) if finite_eps.size else 0.0,
-                vmax=np.amax(finite_eps) if finite_eps.size else 1.0,
+                vmin=eps_parameters.get("vmin", vmin),
+                vmax=eps_parameters.get("vmax", vmax),
                 default_label=r"$\epsilon_r$",
                 colorbar_parameters=colorbar_parameters,
+                norm=eps_parameters.get("norm"),
             )
 
         if label_geometry:
@@ -825,8 +893,8 @@ def get_boundary_volumes(
 def plot_boundaries(
     sim: Simulation,
     ax: Axes,
-    output_plane: Optional[Volume] = None,
-    boundary_parameters: Optional[dict] = None,
+    output_plane: Volume | None = None,
+    boundary_parameters: dict | None = None,
 ) -> Axes:
     # consolidate plotting parameters
     if boundary_parameters is None:
@@ -889,9 +957,9 @@ def plot_boundaries(
 def plot_sources(
     sim: Simulation,
     ax: Axes,
-    output_plane: Optional[Volume] = None,
+    output_plane: Volume | None = None,
     labels: bool = False,
-    source_parameters: Optional[dict] = None,
+    source_parameters: dict | None = None,
 ) -> Axes:
     # consolidate plotting parameters
     if source_parameters is None:
@@ -917,9 +985,9 @@ def plot_sources(
 def plot_monitors(
     sim: Simulation,
     ax: Axes,
-    output_plane: Optional[Volume] = None,
+    output_plane: Volume | None = None,
     labels: bool = False,
-    monitor_parameters: Optional[dict] = None,
+    monitor_parameters: dict | None = None,
 ) -> Axes:
     # consolidate plotting parameters
     if monitor_parameters is None:
@@ -945,12 +1013,12 @@ def plot_monitors(
 
 def plot_fields(
     sim: Simulation,
-    ax: Optional[Axes] = None,
+    ax: Axes | None = None,
     fields: Optional = None,
-    output_plane: Optional[Volume] = None,
-    field_parameters: Optional[dict] = None,
-    colorbar_parameters: Optional[dict] = None,
-) -> Union[Axes, Any]:
+    output_plane: Volume | None = None,
+    field_parameters: dict | None = None,
+    colorbar_parameters: dict | None = None,
+) -> Axes | Any:
     components = {
         mp.Ex,
         mp.Ey,
@@ -1056,7 +1124,7 @@ def plot_fields(
 _1d_non_artist_keys = ("label", "frequency", "resolution")
 
 
-def artist_kwargs(plotting_parameters: dict, label: Optional[str] = None) -> dict:
+def artist_kwargs(plotting_parameters: dict, label: str | None = None) -> dict:
     """Returns the `matplotlib` keyword arguments of a 1D plotting-parameter dict.
 
     A `label` is only attached to the first artist of a given type so that
@@ -1073,7 +1141,7 @@ def artist_kwargs(plotting_parameters: dict, label: Optional[str] = None) -> dic
     return kwargs
 
 
-def _label_once(labels_used: set, label: str) -> Optional[str]:
+def _label_once(labels_used: set, label: str) -> str | None:
     """Returns `label` the first time it is requested and `None` thereafter."""
     if label in labels_used:
         return None
@@ -1082,7 +1150,7 @@ def _label_once(labels_used: set, label: str) -> Optional[str]:
     return label
 
 
-def get_1D_dimensions(sim: Simulation) -> Tuple[float, float]:
+def get_1D_dimensions(sim: Simulation) -> tuple[float, float]:
     """Returns the endpoints (zmin, zmax) of the cell of a 1D simulation."""
     if sim.is_cylindrical or (sim.cell_size.x != 0) or (sim.cell_size.y != 0):
         raise ValueError(
@@ -1099,9 +1167,9 @@ def get_1D_dimensions(sim: Simulation) -> Tuple[float, float]:
 def plot_1d_index(
     sim: Simulation,
     ax: Axes,
-    index_parameters: Optional[dict] = None,
-    frequency: Optional[float] = None,
-) -> Union[Axes, Any]:
+    index_parameters: dict | None = None,
+    frequency: float | None = None,
+) -> Axes | Any:
     """Plots the refractive-index profile n(z) of a 1D simulation."""
     if index_parameters is None:
         index_parameters = copy.copy(default_1d_index_parameters)
@@ -1152,7 +1220,7 @@ def plot_1d_index(
 def plot_1d_boundaries(
     sim: Simulation,
     ax: Axes,
-    pml_parameters: Optional[dict] = None,
+    pml_parameters: dict | None = None,
 ) -> Axes:
     """Shades the PML (and `Absorber`) regions of a 1D simulation."""
     if pml_parameters is None:
@@ -1202,7 +1270,7 @@ def plot_1d_boundaries(
 def plot_1d_pec(
     sim: Simulation,
     ax: Axes,
-    pec_parameters: Optional[dict] = None,
+    pec_parameters: dict | None = None,
 ) -> Axes:
     """Draws the PEC (metallic) walls, if any, of a 1D simulation."""
     if pec_parameters is None:
@@ -1239,7 +1307,7 @@ def plot_1d_pec(
 def plot_1d_sources(
     sim: Simulation,
     ax: Axes,
-    source_parameters: Optional[dict] = None,
+    source_parameters: dict | None = None,
 ) -> Axes:
     """Draws the sources of a 1D simulation."""
     if source_parameters is None:
@@ -1260,7 +1328,7 @@ def plot_1d_sources(
 def plot_1d_monitors(
     sim: Simulation,
     ax: Axes,
-    monitor_parameters: Optional[dict] = None,
+    monitor_parameters: dict | None = None,
 ) -> Axes:
     """Draws the DFT monitors of a 1D simulation."""
     if monitor_parameters is None:
@@ -1304,14 +1372,14 @@ def _plot_1d_object(
 
 def plot1D(
     sim: Simulation,
-    ax: Optional[Axes] = None,
-    frequency: Optional[float] = None,
-    index_parameters: Optional[dict] = None,
-    pml_parameters: Optional[dict] = None,
-    pec_parameters: Optional[dict] = None,
-    source_parameters: Optional[dict] = None,
-    monitor_parameters: Optional[dict] = None,
-    legend_parameters: Optional[dict] = None,
+    ax: Axes | None = None,
+    frequency: float | None = None,
+    index_parameters: dict | None = None,
+    pml_parameters: dict | None = None,
+    pec_parameters: dict | None = None,
+    source_parameters: dict | None = None,
+    monitor_parameters: dict | None = None,
+    legend_parameters: dict | None = None,
     show_index: bool = True,
     show_boundary_layers: bool = True,
     show_pec: bool = True,
@@ -1379,18 +1447,18 @@ def plot1D(
 
 def plot2D(
     sim: Simulation,
-    ax: Optional[Axes] = None,
-    output_plane: Optional[Volume] = None,
+    ax: Axes | None = None,
+    output_plane: Volume | None = None,
     fields: Optional = None,
     labels: bool = False,
     label_geometry: bool = False,
-    eps_parameters: Optional[dict] = None,
-    boundary_parameters: Optional[dict] = None,
-    source_parameters: Optional[dict] = None,
-    monitor_parameters: Optional[dict] = None,
-    field_parameters: Optional[dict] = None,
-    colorbar_parameters: Optional[dict] = None,
-    frequency: Optional[float] = None,
+    eps_parameters: dict | None = None,
+    boundary_parameters: dict | None = None,
+    source_parameters: dict | None = None,
+    monitor_parameters: dict | None = None,
+    field_parameters: dict | None = None,
+    colorbar_parameters: dict | None = None,
+    frequency: float | None = None,
     show_epsilon: bool = True,
     show_sources: bool = True,
     show_monitors: bool = True,
@@ -1526,9 +1594,9 @@ def plot3D(
     save_to_image: bool = False,
     image_name: str = "sim.png",
     backend: str = "native",
-    html_name: Optional[str] = None,
-    nlevels: Optional[int] = None,
-    eps_parameters: Optional[dict] = None,
+    html_name: str | None = None,
+    nlevels: int | None = None,
+    eps_parameters: dict | None = None,
     **kwargs,
 ):
     if backend == "native" and html_name is not None:
@@ -1806,7 +1874,7 @@ _UNIT_BOX_EDGES = (
 )
 
 
-def _rgb_str(color: Tuple[float, ...]) -> str:
+def _rgb_str(color: tuple[float, ...]) -> str:
     """Converts a normalized RGB(A) tuple to a plotly 'rgb(...)' string."""
     r, g, b = (int(round(255 * component)) for component in color[:3])
     return f"rgb({r}, {g}, {b})"
@@ -1885,8 +1953,8 @@ def _box_wireframe_trace(boxes, color, name: str, width: float = 2.0, dash=None)
 
 
 def _epsilon_levels(
-    eps_data: np.ndarray, background: Optional[float], nlevels: Optional[int]
-) -> List[float]:
+    eps_data: np.ndarray, background: float | None, nlevels: int | None
+) -> list[float]:
     """Returns at most ``nlevels`` evenly distributed material values."""
     if nlevels is None:
         nlevels = 10
@@ -1907,7 +1975,7 @@ def _epsilon_levels(
     return levels[indices].tolist()
 
 
-def _background_epsilon(sim, frequency: float) -> Optional[float]:
+def _background_epsilon(sim, frequency: float) -> float | None:
     """
     Returns the permittivity of the background material at `frequency`, rounded
     and made positive as for the samples of `get_epsilon_grid`, or None for
@@ -1932,7 +2000,7 @@ def _epsilon_isosurfaces(
     sim,
     grid_resolution: float,
     max_grid_points: int,
-    nlevels: Optional[int] = None,
+    nlevels: int | None = None,
     frequency: float = 0,
 ):
     """
@@ -1992,17 +2060,17 @@ def _epsilon_isosurfaces(
 
 def _plot3D_plotly(
     sim,
-    html_name: Optional[str] = None,
-    grid_resolution: Optional[float] = None,
+    html_name: str | None = None,
+    grid_resolution: float | None = None,
     max_grid_points: int = 96**3,
-    nlevels: Optional[int] = None,
+    nlevels: int | None = None,
     frequency: float = 0,
     opacity: float = 0.85,
     azimuth: float = 45,
     elevation: float = 10,
     zoom: float = 1.0,
-    title: Optional[str] = None,
-    include_plotlyjs: Union[bool, str] = True,
+    title: str | None = None,
+    include_plotlyjs: bool | str = True,
     show: bool = True,
 ):
     """
@@ -2341,12 +2409,12 @@ class Animate2D:
 
     def __init__(
         self,
-        sim: Optional[Simulation] = None,
+        sim: Simulation | None = None,
         fields: Optional = None,
-        f: Optional[Figure] = None,
+        f: Figure | None = None,
         realtime: bool = False,
         normalize: bool = False,
-        plot_modifiers: Optional[list] = None,
+        plot_modifiers: list | None = None,
         update_epsilon: bool = False,
         nb: bool = False,
         **customization_args,
@@ -2513,7 +2581,7 @@ class Animate2D:
             return
 
     @property
-    def frame_size(self) -> Tuple[int, int]:
+    def frame_size(self) -> tuple[int, int]:
         # A tuple ``(width, height)`` in pixels of a movie frame.
         # modified from matplotlib library
         w, h = self.f.get_size_inches()

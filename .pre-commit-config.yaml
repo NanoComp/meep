@@ -10,30 +10,48 @@
 #
 #     pre-commit autoupdate
 #
+# but keep clang-format pinned to v16 (see the note on that hook below).
+#
 # See https://github.com/pre-commit/pre-commit
+
+default_language_version:
+  python: python3.11
+
+# Vendered third-party files
+exclude: ^(python/numpy\.i|src/support/mt19937ar\.c)$
 
 repos:
 
 # Standard hooks
 - repo: https://github.com/pre-commit/pre-commit-hooks
-  rev: v4.4.0
+  rev: v6.0.0
   hooks:
+    - id: check-added-large-files
+      args: [--maxkb=1000]
+    - id: check-case-conflict
+    - id: check-executables-have-shebangs
+    - id: check-merge-conflict
+    - id: check-shebang-scripts-are-executable
+    - id: check-toml
     - id: check-yaml
     - id: end-of-file-fixer
+    - id: mixed-line-ending
+      args: [--fix=lf]
     - id: trailing-whitespace
 
 # Black, the code formatter, natively supports pre-commit
 - repo: https://github.com/psf/black
-  rev: "4f1772e2aed8356e57b923eacf45f813ec3324a0"
+  rev: 26.12.0
   hooks:
     - id: black
 
 # Automatically upgrade syntax for newer versions of the language
 - repo: https://github.com/asottile/pyupgrade
-  rev: v3.9.0
+  rev: v3.22.0
   hooks:
     - id: pyupgrade
-      args: [--py37-plus, --keep-runtime-typing]
+      # match requires-python in pyproject.toml
+      args: [--py310-plus]
 
 # Collection of fast, cheap, regex based pre-commit hooks
 - repo: https://github.com/pre-commit/pygrep-hooks
@@ -43,16 +61,17 @@ repos:
 
 # Find common security issues in Python code
 - repo: https://github.com/PyCQA/bandit
-  rev: 1.8.6
+  rev: 1.9.4
   hooks:
     - id: bandit
-      args: [--exit-zero]
+      args: [--severity-level=medium]
       # ignore all tests, not just tests data
       exclude: ^python/tests/
 
-# Clang C/C++ formatter
+# Clang C/C++ formatter. Pinned to v16: newer releases format differently
+# and would reformat the whole C++ codebase.
 - repo: https://github.com/pre-commit/mirrors-clang-format
   rev: v16.0.6  # Use the sha / tag you want to point at
   hooks:
-  - id: clang-format
-    types: [c++]
+    - id: clang-format
+      types: [c++]

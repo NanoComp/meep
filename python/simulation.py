@@ -13,7 +13,8 @@ import subprocess
 import sys
 import warnings
 from collections import OrderedDict, namedtuple
-from typing import Callable, List, NamedTuple, Optional, Tuple, Union
+from typing import List, NamedTuple, Optional, Tuple, Union
+from collections.abc import Callable
 from scipy.interpolate import pade
 
 try:
@@ -66,7 +67,7 @@ FluxData = namedtuple("FluxData", ["E", "H"])
 ForceData = namedtuple("ForceData", ["offdiag1", "offdiag2", "diag"])
 NearToFarData = namedtuple("NearToFarData", ["F"])
 
-Vector3Type = Union[Vector3, Tuple[float, ...]]
+Vector3Type = Union[Vector3, tuple[float, ...]]
 
 
 class ArrayMetadata(NamedTuple):
@@ -104,7 +105,7 @@ class SliceDimensions(NamedTuple):
     `dim_sizes, min_corner, max_corner = ...`.
     """
 
-    dim_sizes: Tuple[int, ...]
+    dim_sizes: tuple[int, ...]
     min_corner: Vector3
     max_corner: Vector3
 
@@ -235,7 +236,7 @@ class DiffractedPlanewave:
 
     def __init__(
         self,
-        g: List[int] = None,
+        g: list[int] = None,
         axis: Vector3Type = None,
         s: complex = None,
         p: complex = None,
@@ -485,7 +486,7 @@ class Volume:
         size: Vector3Type = Vector3(),
         dims: int = 2,
         is_cylindrical: bool = False,
-        vertices: Optional[List[Vector3Type]] = None,
+        vertices: list[Vector3Type] | None = None,
     ):
         """
         Construct a Volume.
@@ -595,7 +596,7 @@ class FluxRegion:
         size: Vector3Type = Vector3(),
         direction: int = mp.AUTOMATIC,
         weight: float = 1.0,
-        volume: Optional[Volume] = None,
+        volume: Volume | None = None,
     ):
         """
         Construct a `FluxRegion` object.
@@ -989,13 +990,13 @@ class PadeDFT:
         vol: Volume = None,
         center: Vector3Type = None,
         size: Vector3Type = None,
-        m: Optional[int] = None,
-        n: Optional[int] = None,
+        m: int | None = None,
+        n: int | None = None,
         m_frac: float = 0.5,
-        n_frac: Optional[float] = None,
+        n_frac: float | None = None,
         sampling_interval: int = 1,
         start_time: int = 0,
-        stop_time: Optional[int] = None,
+        stop_time: int | None = None,
     ):
         """
         Construct a Padé DFT object.
@@ -1179,7 +1180,7 @@ class Harminv:
         pt: Vector3Type = None,
         fcen: float = None,
         df: float = None,
-        mxbands: Optional[int] = None,
+        mxbands: int | None = None,
     ):
         """
         Construct a Harminv object.
@@ -1299,21 +1300,21 @@ class Simulation:
         self,
         cell_size: Vector3Type = None,
         resolution: float = None,
-        geometry: Optional[List[GeometricObject]] = None,
-        sources: Optional[List[Source]] = None,
+        geometry: list[GeometricObject] | None = None,
+        sources: list[Source] | None = None,
         eps_averaging: bool = True,
         dimensions: int = 3,
-        boundary_layers: Optional[List[PML]] = None,
-        symmetries: Optional[List[Symmetry]] = None,
+        boundary_layers: list[PML] | None = None,
+        symmetries: list[Symmetry] | None = None,
         force_complex_fields: bool = False,
         default_material: Medium = mp.Medium(),
         m: float = 0,
-        bfast_scaled_k: Optional[Vector3Type] = None,
-        k_point: Union[Vector3Type, bool] = False,
+        bfast_scaled_k: Vector3Type | None = None,
+        k_point: Vector3Type | bool = False,
         kz_2d: str = "complex",
-        extra_materials: Optional[List[Medium]] = None,
-        material_function: Optional[Callable[[Vector3Type], Medium]] = None,
-        epsilon_func: Optional[Callable[[Vector3Type], float]] = None,
+        extra_materials: list[Medium] | None = None,
+        material_function: Callable[[Vector3Type], Medium] | None = None,
+        epsilon_func: Callable[[Vector3Type], float] | None = None,
         epsilon_input_file: str = "",
         progress_interval: float = 4,
         subpixel_tol: float = 1e-4,
@@ -1325,8 +1326,8 @@ class Simulation:
         num_chunks: int = 0,
         Courant: float = 0.5,
         accurate_fields_near_cylorigin: bool = False,
-        filename_prefix: Optional[str] = None,
-        output_volume: Optional[Volume] = None,
+        filename_prefix: str | None = None,
+        output_volume: Volume | None = None,
         output_single_precision: bool = False,
         geometry_center: Vector3Type = Vector3(),
         force_all_components: bool = False,
@@ -1821,7 +1822,7 @@ class Simulation:
 
         return sym
 
-    def _get_dft_volumes(self) -> List[Volume]:
+    def _get_dft_volumes(self) -> list[Volume]:
         volumes = [
             self._volume_from_kwargs(
                 vol=r.where if hasattr(r, "where") else None,
@@ -1834,7 +1835,7 @@ class Simulation:
 
         return volumes
 
-    def _boundaries_to_vols_1d(self, boundaries) -> List[Volume]:
+    def _boundaries_to_vols_1d(self, boundaries) -> list[Volume]:
         v1 = []
 
         for bl in boundaries:
@@ -2371,7 +2372,7 @@ class Simulation:
         return [self.structure.estimated_cost(i) for i in range(mp.count_processors())]
 
     def set_materials(
-        self, geometry: List[GeometricObject] = None, default_material: Medium = None
+        self, geometry: list[GeometricObject] = None, default_material: Medium = None
     ):
         """
         This can be called in a step function, and is useful for changing the geometry or
@@ -2680,7 +2681,7 @@ class Simulation:
     def initialize_field(
         self,
         cmpnt: int = None,
-        amp_func: Callable[[Vector3Type], Union[float, complex]] = None,
+        amp_func: Callable[[Vector3Type], float | complex] = None,
     ):
         """
         Initialize the component `c` fields using the function `func` which has a single
@@ -3100,7 +3101,7 @@ class Simulation:
 
         return h
 
-    def run_k_points(self, t: float = None, k_points: List[Vector3Type] = None):
+    def run_k_points(self, t: float = None, k_points: list[Vector3Type] = None):
         """
         Given a list of `Vector3`, `k_points` of *k* vectors, runs a simulation for each
         *k* point (i.e. specifying Bloch-periodic boundary conditions) and extracts the
@@ -3331,7 +3332,7 @@ class Simulation:
                     zip(freqs, *[func(f) for f in energys]),
                 )
 
-    def display_electric_energy(self, *energys: List[DftEnergy]):
+    def display_electric_energy(self, *energys: list[DftEnergy]):
         """
         Given a number of energy objects, this displays a comma-separated table of
         frequencies and energy density spectra for the electric fields prefixed by
@@ -3341,7 +3342,7 @@ class Simulation:
         """
         self._display_energy("electric", get_electric_energy, energys)
 
-    def display_magnetic_energy(self, *energys: List[DftEnergy]):
+    def display_magnetic_energy(self, *energys: list[DftEnergy]):
         """
         Given a number of energy objects, this displays a comma-separated table of
         frequencies and energy density spectra for the magnetic fields prefixed by
@@ -3351,7 +3352,7 @@ class Simulation:
         """
         self._display_energy("magnetic", get_magnetic_energy, energys)
 
-    def display_total_energy(self, *energys: List[DftEnergy]):
+    def display_total_energy(self, *energys: list[DftEnergy]):
         """
         Given a number of energy objects, this displays a comma-separated table of
         frequencies and energy density spectra for the total fields "total_energy1:" or
@@ -3946,9 +3947,15 @@ class Simulation:
 
         return self.fields.modal_volume_in_box(box)
 
-    def solve_cw(self, tol=1e-8, maxiters=10000, L=2):
+    # Roundoff error limits the attainable accuracy of solve_cw: in single precision,
+    # tolerances much below this cause the iterative solver to stagnate or diverge.
+    _SINGLE_PRECISION_CW_TOL = 1e-5
+
+    def solve_cw(self, tol=None, maxiters=10000, L=2):
         if self.fields is None:
             raise RuntimeError("Fields must be initialized before using solve_cw")
+        if tol is None:
+            tol = self._SINGLE_PRECISION_CW_TOL if mp.is_single_precision() else 1e-8
         self._evaluate_dft_objects()
         return self.fields.solve_cw(tol, maxiters, L)
 
@@ -3958,16 +3965,25 @@ class Simulation:
         if self.fields is None:
             raise RuntimeError("Fields must be initialized before using solve_cw")
         if cwtol is None:
-            cwtol = (
-                tol * 1e-3
-            )  # solve CW problems much more accurately than eigenvalue tolerance
+            # solve CW problems much more accurately than eigenvalue tolerance,
+            # but not beyond the accuracy attainable in single precision
+            cwtol = tol * 1e-3
+            if mp.is_single_precision():
+                cwtol = max(cwtol, self._SINGLE_PRECISION_CW_TOL)
         self._evaluate_dft_objects()
         eigfreq = np.array(0, dtype=np.complex128)
         if guessfreq is None:
-            self.fields.solve_cw(cwtol, cwmaxiters, L, eigfreq, tol, maxiters)
+            converged = self.fields.solve_cw(
+                cwtol, cwmaxiters, L, eigfreq, tol, maxiters
+            )
         else:
-            self.fields.solve_cw(
+            converged = self.fields.solve_cw(
                 cwtol, cwmaxiters, guessfreq, L, eigfreq, tol, maxiters
+            )
+        if not converged:
+            warnings.warn(
+                f"solve_eigfreq did not converge to tol={tol}; returning the last estimate",
+                RuntimeWarning,
             )
         return eigfreq.item()
 
@@ -4061,12 +4077,12 @@ class Simulation:
     def get_array(
         self,
         component: int,
-        vol: Optional[Volume] = None,
-        center: Optional[Vector3Type] = None,
-        size: Optional[Vector3Type] = None,
+        vol: Volume | None = None,
+        center: Vector3Type | None = None,
+        size: Vector3Type | None = None,
         *,
-        cmplx: Optional[bool] = None,
-        arr: Optional[np.ndarray] = None,
+        cmplx: bool | None = None,
+        arr: np.ndarray | None = None,
         frequency: float = 0,
         snap: bool = False,
     ) -> np.ndarray:
@@ -4280,9 +4296,9 @@ class Simulation:
     def get_source(
         self,
         component: int,
-        vol: Optional[Volume] = None,
-        center: Optional[Vector3Type] = None,
-        size: Optional[Vector3Type] = None,
+        vol: Volume | None = None,
+        center: Vector3Type | None = None,
+        size: Vector3Type | None = None,
     ) -> np.ndarray:
         """
         Return an array of complex values of the [source](#source) amplitude for
@@ -4306,11 +4322,11 @@ class Simulation:
 
     def get_array_metadata(
         self,
-        vol: Optional[Volume] = None,
-        center: Optional[Vector3Type] = None,
-        size: Optional[Vector3Type] = None,
+        vol: Volume | None = None,
+        center: Vector3Type | None = None,
+        size: Vector3Type | None = None,
         *,
-        dft_cell: Optional[DftObj] = None,
+        dft_cell: DftObj | None = None,
         return_pw: bool = False,
     ) -> np.ndarray:
         """
@@ -4392,9 +4408,9 @@ class Simulation:
     def get_array_slice_dimensions(
         self,
         component: int = mp.Centered,
-        vol: Optional[Volume] = None,
-        center: Optional[Vector3Type] = None,
-        size: Optional[Vector3Type] = None,
+        vol: Volume | None = None,
+        center: Vector3Type | None = None,
+        size: Vector3Type | None = None,
     ) -> SliceDimensions:
         """
         Returns the shape of the array that [`get_array`](#array-slices) would return
@@ -4499,7 +4515,7 @@ class Simulation:
     def get_eigenmode_coefficients(
         self,
         flux: DftFlux,
-        bands: Union[List[int], DiffractedPlanewave],
+        bands: list[int] | DiffractedPlanewave,
         eig_parity: int = mp.NO_PARITY,
         eig_vol: Volume = None,
         eig_resolution: float = 0,
@@ -5136,14 +5152,14 @@ class Simulation:
 
     def plot1D(
         self,
-        ax: Optional[Axes] = None,
-        frequency: Optional[float] = None,
-        index_parameters: Optional[dict] = None,
-        pml_parameters: Optional[dict] = None,
-        pec_parameters: Optional[dict] = None,
-        source_parameters: Optional[dict] = None,
-        monitor_parameters: Optional[dict] = None,
-        legend_parameters: Optional[dict] = None,
+        ax: Axes | None = None,
+        frequency: float | None = None,
+        index_parameters: dict | None = None,
+        pml_parameters: dict | None = None,
+        pec_parameters: dict | None = None,
+        source_parameters: dict | None = None,
+        monitor_parameters: dict | None = None,
+        legend_parameters: dict | None = None,
         show_index: bool = True,
         show_boundary_layers: bool = True,
         show_pec: bool = True,
@@ -5259,18 +5275,18 @@ class Simulation:
 
     def plot2D(
         self,
-        ax: Optional[Axes] = None,
-        output_plane: Optional[Volume] = None,
+        ax: Axes | None = None,
+        output_plane: Volume | None = None,
         fields: Optional = None,
         labels: bool = False,
         label_geometry: bool = True,
-        eps_parameters: Optional[dict] = None,
-        boundary_parameters: Optional[dict] = None,
-        source_parameters: Optional[dict] = None,
-        monitor_parameters: Optional[dict] = None,
-        field_parameters: Optional[dict] = None,
-        colorbar_parameters: Optional[dict] = None,
-        frequency: Optional[float] = None,
+        eps_parameters: dict | None = None,
+        boundary_parameters: dict | None = None,
+        source_parameters: dict | None = None,
+        monitor_parameters: dict | None = None,
+        field_parameters: dict | None = None,
+        colorbar_parameters: dict | None = None,
+        frequency: float | None = None,
         show_epsilon: bool = True,
         show_sources: bool = True,
         show_monitors: bool = True,
@@ -5321,7 +5337,16 @@ class Simulation:
         * `eps_parameters`: a `dict` of optional plotting parameters that override the
           default parameters for the geometry.
             - `interpolation='spline36'`: interpolation algorithm used to upsample the pixels.
-            - `cmap='binary'`: the color map of the geometry
+            - `interpolation_stage='rgba'`: whether the interpolation is applied to the colors
+              (`'rgba'`) or to the permittivity values before they are mapped to colors (`'data'`).
+              Interpolating the permittivity overshoots at sharp interfaces and produces spurious
+              values (e.g., below 1 next to vacuum) that are drawn in the wrong colors.
+            - `cmap='binary'`: the color map of the geometry for permittivities $\\varepsilon \\geq 1$.
+              Vacuum ($\\varepsilon = 1$) is drawn in the low-end color of `cmap` (white for `'binary'`).
+            - `cmap_negative='YlOrBr'`: the color map for permittivities $\\varepsilon < 1$, such as
+              the negative real part of the permittivity of a metal at optical frequencies. Its
+              low end is used just below $\\varepsilon = 1$ and its high end at the smallest permittivity.
+              Ignored if `norm`, `vmin`, or `vmax` is specified.
             - `alpha=1.0`: transparency of geometry
             - `contour=False`: if `True`, plot a contour of the geometry rather than its image
             - `contour_linewidth=1`: line width of the contour lines if `contour=True`
@@ -5422,9 +5447,9 @@ class Simulation:
         save_to_image: bool = False,
         image_name: str = "sim.png",
         backend: str = "native",
-        html_name: Optional[str] = None,
-        nlevels: Optional[int] = None,
-        eps_parameters: Optional[dict] = None,
+        html_name: str | None = None,
+        nlevels: int | None = None,
+        eps_parameters: dict | None = None,
         **kwargs,
     ):
         """

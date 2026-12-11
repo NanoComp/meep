@@ -689,7 +689,10 @@ class TestModeDecomposition(unittest.TestCase):
         resolution = 50.0
 
         sx = 7.0
-        sy = 3.0
+        # The cell is Bloch-periodic in y with the planewave's k_y, so the
+        # fields do not depend on sy (the phase is unchanged to ~1e-7 between
+        # sy = 3.0 and sy = 1.0); a narrow cell keeps the run cheap.
+        sy = 1.0
         dpml = 2.0
         cell_size = mp.Vector3(sx + 2 * dpml, sy, 0)
         pml_layers = [mp.PML(dpml, direction=mp.X)]
@@ -815,7 +818,7 @@ class TestModeDecomposition(unittest.TestCase):
         sim.run(
             until_after_sources=mp.stop_when_fields_decayed(
                 50,
-                mp.Ez,
+                src_cmpt,
                 mp.Vector3(-L, 0, 0),
                 1e-6,
             ),

@@ -1,12 +1,13 @@
 from autograd import numpy as npa
 from autograd import value_and_grad
-from typing import Callable, List
+from typing import List
+from collections.abc import Callable
 
 from scipy.optimize import minimize
 
 
 def unfilter_design(
-    target: List[float],
+    target: list[float],
     processing: Callable,
     maxiter: int = 100,
     regularization: float = 0.1,

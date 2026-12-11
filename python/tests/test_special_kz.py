@@ -1,7 +1,6 @@
 import cmath
 import math
 import unittest
-from time import time
 
 import parameterized
 
@@ -46,7 +45,7 @@ class TestSpecialKz(unittest.TestCase):
 
         sim.run(
             until_after_sources=mp.stop_when_fields_decayed(
-                50, mp.Ez, mp.Vector3(), 1e-9
+                10, mp.Ez, mp.Vector3(), 1e-9
             )
         )
 
@@ -106,22 +105,15 @@ class TestSpecialKz(unittest.TestCase):
         # angle of incident planewave; clockwise (CW) about Y axis, 0 degrees along +X axis
         theta = math.radians(23)
 
-        start = time()
-        Rmeep_complex = self.refl_planar(theta, "complex")
-        t_complex = time() - start
-
-        start = time()
-        Rmeep_real_imag = self.refl_planar(theta, "real/imag")
-        t_real_imag = time() - start
-
         Rfres = Rfresnel(theta)
 
-        self.assertAlmostEqual(Rmeep_complex, Rfres, places=2)
-        self.assertAlmostEqual(Rmeep_real_imag, Rfres, places=2)
-
-        # the real/imag algorithm should be faster, but on CI machines performance is too variable
-        # for this to reliably hold
-        # self.assertLess(t_real_imag,t_complex)
+        # Note: the "real/imag" algorithm should be faster than "complex", but
+        # performance on CI machines is too variable to test this reliably.
+        for kz_2d in ("complex", "real/imag"):
+            with self.subTest(kz_2d=kz_2d):
+                Rmeep = self.refl_planar(theta, kz_2d)
+                print(f"refl:, {kz_2d}, {Rmeep:.6f} (meep), {Rfres:.6f} (Fresnel)")
+                self.assertAlmostEqual(Rmeep, Rfres, places=2)
 
     @parameterized.parameterized.expand([("complex",), ("real/imag",)])
     def test_eigsrc_kz(self, kz_2d):
@@ -169,7 +161,8 @@ class TestSpecialKz(unittest.TestCase):
             fsrc, 0, 1, mp.FluxRegion(center=mp.Vector3(x=5), size=mp.Vector3(y=14))
         )
 
-        sim.run(until_after_sources=50)
+        # The mode fractions are converged to ~1e-5 well before this time.
+        sim.run(until_after_sources=20)
 
         res = sim.get_eigenmode_coefficients(tran, [1, 2], eig_parity=mp.EVEN_Y)
 

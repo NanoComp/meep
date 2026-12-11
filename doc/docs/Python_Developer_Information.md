@@ -107,7 +107,7 @@ in the SWIG interface files or the custom wrapper code for how this is done.
 
 ## Testing
 
-The tests for the Python interface are located in `python/tests`. To run the whole test suite, run `make check` in the `python` build tree. During development it is more convenient to run individual tests. This can be accomplished by running `python <path_to_test>/test.py MyTestCase.test_method`. See the [Python unittest framework documentation](https://docs.python.org/3/library/unittest.html) for more info.
+The tests for the Python interface are located in `python/tests`. To run the whole test suite, run `make check` (or `make -j$(nproc) check` to run the tests in parallel; see [Build_From_Source.md](Build_From_Source.md#meep)) in the `python` build tree. During development it is more convenient to run individual tests. This can be accomplished by running `python <path_to_test>/test.py MyTestCase.test_method`. See the [Python unittest framework documentation](https://docs.python.org/3/library/unittest.html) for more info.
 
 The Makefile will set up a copy of the `meep` package in the build directory. Pointing `PYTHONPATH` at this package allows you to modify the files in `meep/python`, run `make`, and test the newly assembled package without installing it. If you're using an out-of-tree build (recommended), the development process will look something like this:
 ```bash

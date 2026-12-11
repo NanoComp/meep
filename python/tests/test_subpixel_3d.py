@@ -21,7 +21,6 @@ import numpy as np
 
 import meep as mp
 
-
 # Allow finite-difference and MPI chunking noise while remaining far below the
 # 70-100% disagreement caused by the regression covered by these tests.
 FD_REL_TOL = 1e-2
@@ -93,7 +92,10 @@ class TestSubpixelKernelNormalization(unittest.TestCase):
         self.assertAlmostEqual(float(np.median(ratio)), 1.0, places=6)
 
 
-def _directional_fd(do_averaging, eps_averaging, resolution=12, n=6, dp=1e-3, seed=0):
+# resolution=10 keeps every fd/adjoint ratio within ~1e-3 of unit (an order of
+# magnitude inside FD_REL_TOL) while the smoothed and unsmoothed gradients still
+# differ by more than 2x, so the regressions above remain unmistakable.
+def _directional_fd(do_averaging, eps_averaging, resolution=10, n=6, dp=1e-3, seed=0):
     """Return (fd, adjoint) directional derivatives along the adjoint gradient."""
     import autograd.numpy as npa
     import meep.adjoint as mpa

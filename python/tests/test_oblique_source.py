@@ -52,7 +52,9 @@ class TestEigenmodeSource(unittest.TestCase):
                 1.0, 0, 1, mp.FluxRegion(center=mp.Vector3(x=3), size=mp.Vector3(y=10))
             )
 
-            sim.run(until_after_sources=100)
+            # The fluxes are converged to six digits well before this time
+            # (running for 100 instead gives the same values).
+            sim.run(until_after_sources=50)
 
             res = sim.get_eigenmode_coefficients(
                 tran,
@@ -69,8 +71,8 @@ class TestEigenmodeSource(unittest.TestCase):
 
         self.assertAlmostEqual(fluxes[0], fluxes[1], places=0)
         self.assertAlmostEqual(fluxes[1], fluxes[2], places=0)
-        for i in range(3):
-            self.assertAlmostEqual(fluxes[i], coeff_fluxes[i], places=0)
+        for flux, coeff_flux in zip(fluxes, coeff_fluxes):
+            self.assertAlmostEqual(flux, coeff_flux, places=0)
 
         # self.assertAlmostEqual(fluxes[0], fluxes[2], places=0)
         # sadly the above line requires a workaround due to the

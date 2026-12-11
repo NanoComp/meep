@@ -111,12 +111,12 @@ class TestAdjointSolver(ApproxComparisonTestCase):
 
     def adjoint_solver(
         self,
-        design_params: List[float] = None,
+        design_params: list[float] = None,
         mon_type: MonitorObject = None,
-        frequencies: List[float] = None,
+        frequencies: list[float] = None,
         mat2: mp.Medium = None,
         need_gradient: bool = True,
-    ) -> Tuple[np.ndarray, np.ndarray]:
+    ) -> tuple[np.ndarray, np.ndarray]:
         matgrid = mp.MaterialGrid(
             mp.Vector3(self.Nx, self.Ny),
             mp.air,
@@ -256,7 +256,7 @@ class TestAdjointSolver(ApproxComparisonTestCase):
 
     def adjoint_solver_complex_fields(
         self, design_params, frequencies=None, need_gradient=True
-    ) -> Tuple[np.ndarray, np.ndarray]:
+    ) -> tuple[np.ndarray, np.ndarray]:
         matgrid = mp.MaterialGrid(
             mp.Vector3(self.Nx, self.Ny),
             mp.air,
@@ -316,11 +316,11 @@ class TestAdjointSolver(ApproxComparisonTestCase):
 
     def adjoint_solver_damping(
         self,
-        design_params: List[float] = None,
-        frequencies: List[float] = None,
+        design_params: list[float] = None,
+        frequencies: list[float] = None,
         mat2: mp.Medium = None,
         need_gradient: bool = True,
-    ) -> Tuple[np.ndarray, np.ndarray]:
+    ) -> tuple[np.ndarray, np.ndarray]:
         matgrid = mp.MaterialGrid(
             mp.Vector3(self.Nx, self.Ny),
             mp.air,
@@ -388,10 +388,10 @@ class TestAdjointSolver(ApproxComparisonTestCase):
 
     def adjoint_solver_two_objfunc(
         self,
-        design_params: List[float],
-        frequencies: List[float] = None,
+        design_params: list[float],
+        frequencies: list[float] = None,
         need_gradient: bool = True,
-    ) -> Tuple[List[np.ndarray], np.ndarray]:
+    ) -> tuple[list[np.ndarray], np.ndarray]:
         # the incident fields of the mode source in the
         # straight waveguide are used as normalization
         # of the reflectance (S11) measurement.
@@ -509,7 +509,7 @@ class TestAdjointSolver(ApproxComparisonTestCase):
 
     def mapping(
         self,
-        x: List[float] = None,
+        x: list[float] = None,
         filter_radius: float = None,
         eta: float = None,
         beta: float = None,

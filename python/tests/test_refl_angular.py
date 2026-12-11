@@ -31,7 +31,7 @@ class TestReflectanceAngular(ApproxComparisonTestCase):
 
     def reflectance_angular(
         self, theta_deg: float, use_bfast: bool
-    ) -> Tuple[List, List, np.ndarray]:
+    ) -> tuple[list, list, np.ndarray]:
         """Computes properties of the incident and reflected planewave.
 
         Args:
@@ -99,10 +99,14 @@ class TestReflectanceAngular(ApproxComparisonTestCase):
             self.frequency_center, self.frequency_width, self.num_freq, monitor_region
         )
 
-        termination_criteria = mp.stop_when_fields_decayed(
-            50, source_component, mp.Vector3(z=monitor_point), 1e-6
-        )
-        sim.run(until_after_sources=termination_criteria)
+        # The decay condition is stateful (it records the maximum field and the
+        # time of the last check) and therefore must not be reused across runs.
+        def termination_criteria():
+            return mp.stop_when_fields_decayed(
+                25, source_component, mp.Vector3(z=monitor_point), 1e-6
+            )
+
+        sim.run(until_after_sources=termination_criteria())
 
         empty_data = sim.get_flux_data(flux_monitor)
         empty_flux = mp.get_fluxes(flux_monitor)
@@ -135,7 +139,7 @@ class TestReflectanceAngular(ApproxComparisonTestCase):
         )
         sim.load_minus_flux_data(flux_monitor, empty_data)
 
-        sim.run(until_after_sources=termination_criteria)
+        sim.run(until_after_sources=termination_criteria())
 
         flux_monitor_flux = mp.get_fluxes(flux_monitor)
         freqs = mp.get_flux_freqs(flux_monitor)
@@ -147,9 +151,7 @@ class TestReflectanceAngular(ApproxComparisonTestCase):
         else:
             # Returns the angle of the incident planewave in medium n1 based
             # on its frequency given a fixed wavevector component in X.
-            theta_in_rad = [
-                math.asin(k.x / (self.n1 * freqs[i])) for i in range(self.num_freq)
-            ]
+            theta_in_rad = [math.asin(k.x / (self.n1 * freq)) for freq in freqs]
 
         return freqs, theta_in_rad, reflectance
 
@@ -183,25 +185,20 @@ class TestReflectanceAngular(ApproxComparisonTestCase):
             ** 2
         )
 
-        reflectance_analytic = np.empty((self.num_freq,))
+        reflectance_analytic = np.array(
+            [reflectance_fresnel(theta) for theta in theta_in_rad_meep]
+        )
         print(
             "refl:, wavelength (μm), incident angle (°), reflectance (Meep), "
             "reflectance (analytic), error"
         )
-        for i in range(self.num_freq):
-            reflectance_analytic[i] = reflectance_fresnel(theta_in_rad_meep[i])
-            err = (
-                abs(reflectance_meep[i] - reflectance_analytic[i])
-                / reflectance_analytic[i]
-            )
+        for freq, theta, refl_meep, refl_analytic in zip(
+            frequency_meep, theta_in_rad_meep, reflectance_meep, reflectance_analytic
+        ):
+            err = abs(refl_meep - refl_analytic) / refl_analytic
             print(
-                "refl:, {:4.2f}, {:4.2f}, {:8.6f}, {:8.6f}, {:6.4f}".format(
-                    1 / frequency_meep[i],
-                    math.degrees(theta_in_rad_meep[i]),
-                    reflectance_meep[i],
-                    reflectance_analytic[i],
-                    err,
-                )
+                f"refl:, {1 / freq:4.2f}, {math.degrees(theta):4.2f}, "
+                f"{refl_meep:8.6f}, {refl_analytic:8.6f}, {err:6.4f}"
             )
 
         tol = 0.03

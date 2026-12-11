@@ -9,7 +9,7 @@ solvers = [spsolve, cg]
 
 
 def constraint_connectivity(
-    rho: List[float] = None,
+    rho: list[float] = None,
     nx: int = None,
     ny: int = None,
     nz: int = None,

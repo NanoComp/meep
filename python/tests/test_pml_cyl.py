@@ -1,14 +1,16 @@
 import unittest
 import parameterized
-import numpy as np
 import meep as mp
 
 
 class TestPMLCylindrical(unittest.TestCase):
     @classmethod
-    def setUp(cls):
+    def setUpClass(cls):
         cls.resolution = 25  # pixels/um
-        cls.s = 5.0
+        # Size of the non-PML region. The test only checks that the flux is
+        # converged in time (which is insensitive to the cell size), and the
+        # runtime is dominated by the long time-stepping, so keep it small.
+        cls.s = 3.0
         cls.dpml_r = 1.0
         cls.dpml_z = 1.0
         cls.cell_size = mp.Vector3(
@@ -111,6 +113,7 @@ class TestPMLCylindrical(unittest.TestCase):
             mp.get_fluxes(flux_minus_z)[0],
         ]
 
+        places = 6 if mp.is_single_precision() else 7
         for t in [142.15, 214.64, 365.32]:
             sim.run(until_after_sources=t)
 
@@ -128,14 +131,9 @@ class TestPMLCylindrical(unittest.TestCase):
             # source has turned off. This verifies the correctness of the
             # z-PML at r=0 for m=0, ±1 which involve special field-update
             # equations.
-            places = 6 if mp.is_single_precision() else 7
-            for i in range(len(cur_flux)):
-                self.assertAlmostEqual(
-                    prev_flux[i],
-                    cur_flux[i],
-                    places=places,
-                )
-                prev_flux[i] = cur_flux[i]
+            for prev, cur in zip(prev_flux, cur_flux):
+                self.assertAlmostEqual(prev, cur, places=places)
+            prev_flux = cur_flux
 
 
 if __name__ == "__main__":

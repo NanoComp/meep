@@ -136,6 +136,13 @@ if test x"$with_openmp" = "xyes"; then
    AX_OPENMP([CXXFLAGS="$CXXFLAGS $OPENMP_CXXFLAGS"], [AC_MSG_ERROR([don't know how to enable OpenMP])])
 fi
 
+# The SWIG-generated Python wrappers are a single huge translation unit;
+# with -g, GCC's variable tracking dominates its compile time while adding
+# little debugging value for generated code, so disable it if possible.
+SWIG_CXXFLAGS=""
+AX_CHECK_COMPILE_FLAG([-fno-var-tracking], [SWIG_CXXFLAGS="-fno-var-tracking"], [], [-Werror])
+AC_SUBST(SWIG_CXXFLAGS)
+
 ##############################################################################
 # More checks
 
@@ -655,18 +662,20 @@ if test "x$with_scheme" = xyes; then
    # Copy/symlink casimir.scm and materials.scm to builddir for out-of-tree builds
    AC_CONFIG_LINKS(scheme/casimir.scm:scheme/casimir.scm)
    AC_CONFIG_LINKS(scheme/materials.scm:scheme/materials.scm)
-   AC_CONFIG_FILES([scheme/Makefile scheme/meep.scm])
+   AC_CONFIG_FILES([scheme/meep.scm])
 fi
 
-if test "x$with_python" = xyes; then
-   AC_CONFIG_FILES([libpympb/Makefile python/Makefile])
-fi
-
+# scheme, libpympb and python are only in SUBDIRS when they are enabled, but
+# "make distclean" recurses into all of DIST_SUBDIRS, so their Makefiles are
+# created even when the directory is not built.
 AC_CONFIG_FILES([
 	Makefile
 	meep-pkgconfig
 	src/Makefile
 	src/support/Makefile
+	scheme/Makefile
+	libpympb/Makefile
+	python/Makefile
 	tests/Makefile
   src/meep/meep-config.h
 ])

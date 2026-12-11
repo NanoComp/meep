@@ -12,7 +12,6 @@ import matplotlib.pyplot as plt
 import meep as mp
 import numpy as np
 
-
 # Note: Meep may round the cell dimensions to an integer number of pixels which
 # could modify the cavity structure.
 RESOLUTION_UM = 71
@@ -27,7 +26,7 @@ FIELD_DECAY_PERIOD = 20
 frequency = 1 / WAVELENGTH_UM
 
 
-def ldos_cyl(cavity_um: Optional[float] = None) -> float:
+def ldos_cyl(cavity_um: float | None = None) -> float:
     """Computes the LDOS of a dipole in a cavity or bulk media in cyl. coords.
 
     Args:
@@ -79,7 +78,7 @@ def ldos_cyl(cavity_um: Optional[float] = None) -> float:
     return sim.ldos_data[0]
 
 
-def ldos_3d(cavity_um: Optional[float] = None) -> float:
+def ldos_3d(cavity_um: float | None = None) -> float:
     """Computes the LDOS of a dipole in a cavity or bulk media in 3D coords.
 
     Args:

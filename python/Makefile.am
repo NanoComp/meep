@@ -86,6 +86,7 @@ TESTS =                                        \
     $(TEST_DIR)/test_ring.py                   \
     $(TEST_DIR)/test_ring_cyl.py               \
     $(TEST_DIR)/test_simulation.py             \
+    $(TEST_DIR)/test_solve_cw.py               \
     $(TEST_DIR)/test_special_kz.py             \
     $(TEST_DIR)/test_source.py                 \
     $(TEST_DIR)/test_stop_when_flux_decayed.py \
@@ -117,7 +118,6 @@ TEST_DATA_FILES =                                           \
     $(TEST_DIR)/data/nonconvex_prism_vertices2.npz          \
     $(TEST_DIR)/data/nonconvex_prism_vertices3.npz          \
     $(TEST_DIR)/data/strip-flux.v.k01.b04.x.h5              \
-    $(TEST_DIR)/data/subpixel_avg-epsilon.h5                \
     $(TEST_DIR)/data/tri-rods-e.k11.b08.z.tm-r-m3-n32.h5    \
     $(TEST_DIR)/data/tri-rods-e.k11.b08.z.tm.h5             \
     $(TEST_DIR)/data/tri-rods-epsilon-r-m3-n32.h5           \
@@ -264,7 +264,20 @@ _meep_la_SOURCES = meep-python.cxx
 _meep_la_LIBADD = $(LIBMEEP) $(PYTHON_LIBS)
 _meep_la_LDFLAGS = -module $(PYMODULE_LDFLAGS) -avoid-version
 _meep_la_CPPFLAGS = $(PYTHON_INCLUDES) $(AM_CPPFLAGS) $(SWIG_WARN_FLAGS)
-_meep_la_CXXFLAGS = -O1
+# Python extension modules are always loaded as shared objects, so skip
+# building a static archive (which would compile the huge wrapper twice).
+_meep_la_LIBTOOLFLAGS = --tag=disable-static
+
+# The SWIG-generated wrappers are huge single translation units, so compile
+# them with lower optimization (and without var-tracking, see configure.ac).
+# Automake places per-target _CXXFLAGS *before* the user's $(CXXFLAGS),
+# so an -O2 from configure would otherwise override this; a GNU make
+# target-specific append puts these flags last so that they take effect.
+# (The targets are named via a variable so that Automake does not mistake
+# this for a user rule that replaces its own compile rule.)
+SWIG_OPT_CXXFLAGS = -O1 $(SWIG_CXXFLAGS)
+SWIG_OBJS = _meep_la-meep-python.lo
+$(SWIG_OBJS): CXXFLAGS += $(SWIG_OPT_CXXFLAGS)
 
 pkgpyexec_LTLIBRARIES = _meep.la
 
@@ -283,7 +296,8 @@ if WITH_MPB
   _mpb_la_LIBADD = $(PYTHON_LIBS) $(top_builddir)/libpympb/libpympb.la $(LIBMEEP)
   _mpb_la_LDFLAGS = -module $(PYMODULE_LDFLAGS) -avoid-version
   _mpb_la_CPPFLAGS = $(PYTHON_INCLUDES) $(AM_CPPFLAGS) $(SWIG_WARN_FLAGS)
-  _mpb_la_CXXFLAGS = -O1
+  _mpb_la_LIBTOOLFLAGS = --tag=disable-static
+  SWIG_OBJS += _mpb_la-mpb-python.lo
 
 install-data-hook:
 	mv $(DESTDIR)$(pkgpythondir)/mpb/mpb.py $(DESTDIR)$(pkgpythondir)/mpb/__init__.py
@@ -317,7 +331,8 @@ if MEEP_SWIG_PYTHON_THREADS
 SWIG_MEEP_FLAGS = -threads
 endif # MEEP_SWIG_PYTHON_THREADS
 
-meep-python.cxx: $(MEEP_SWIG_SRC) $(HPPFILES)
+# config.h is a prerequisite because meep.i reads it via %import (e.g. HAVE_MPB)
+meep-python.cxx: $(MEEP_SWIG_SRC) $(HPPFILES) $(top_builddir)/config.h
 	$(SWIG) -Wextra $(SWIG_MEEP_FLAGS) $(AM_CPPFLAGS) -outdir $(builddir) -c++ -nofastunpack -python -o $@ $(srcdir)/meep.i
 
 if WITH_MPB
