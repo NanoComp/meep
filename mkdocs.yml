@@ -64,6 +64,7 @@ nav:
     - 'Frequency-Domain Eigensolver': 'Eigensolver_Math.md'
 - 'Python Interface':
     - 'User Interface': 'Python_User_Interface.md'
+    - 'JAX time stepping': 'JAX_Backend.md'
     - 'Developer Information': 'Python_Developer_Information.md'
     - 'Tutorial/Basics': 'Python_Tutorials/Basics.md'
     - 'Tutorial/Cylindrical Coordinates': 'Python_Tutorials/Cylindrical_Coordinates.md'

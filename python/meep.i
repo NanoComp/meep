@@ -112,6 +112,7 @@ typedef struct {
 
 
 #include "typemap_utils.cpp"
+#include "yee_data.hpp"
 
 static PyObject *py_source_time_object() {
     // Return value: Borrowed reference
@@ -679,6 +680,7 @@ void _get_eigenmode(meep::fields *f, double frequency, meep::direction d, const 
 %feature("nothreadallow") py_do_harminv;
 %feature("nothreadallow") _get_array_slice_dimensions;
 %feature("nothreadallow") _get_array_metadata;
+%feature("nothreadallow") _get_yee_data;
 %feature("nothreadallow") _get_gradient;
 %feature("nothreadallow") _get_dft_array;
 
@@ -1635,6 +1637,7 @@ kpoint_list get_eigenmode_coefficients_and_kpoints(meep::fields *f, meep::dft_fl
 PyObject *_get_array_slice_dimensions(meep::fields *f, const meep::volume &where, size_t dims[3],
                                       bool collapse_empty_dimensions, bool snap_empty_dimensions,
                                       meep::component cgrid = Centered, PyObject *min_max_loc = NULL);
+PyObject *_get_yee_data(meep::fields *f, int steps, bool single);
 PyObject *_get_array_metadata(meep::fields *f, const meep::volume &where);
 
 %ignore eps_func;
