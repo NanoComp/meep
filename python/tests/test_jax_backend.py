@@ -1,0 +1,478 @@
+"""Optional regression suite against native PyMeep, including reverse mode."""
+
+import itertools
+import tempfile
+import unittest
+from functools import partial
+from importlib.util import find_spec
+
+import numpy as np
+
+import meep as mp
+
+if find_spec("jax"):
+    import jax
+    import jax.numpy as jnp
+
+    from meep import jax_backend as backend
+else:
+    backend = None
+
+
+def cavity(component=mp.Ez, *, periodic=False):
+    sim = mp.Simulation(
+        cell_size=mp.Vector3(5, 4),
+        resolution=12,
+        geometry=[mp.Cylinder(radius=0.61, material=mp.Medium(index=2.1))],
+        boundary_layers=[mp.PML(0.5, direction=mp.X)] if periodic else [mp.PML(0.5)],
+        k_point=mp.Vector3() if periodic else None,
+        sources=[
+            mp.Source(
+                mp.GaussianSource(0.85, fwidth=0.65, cutoff=2),
+                component=component,
+                center=mp.Vector3(-1.3, 0.1),
+                size=mp.Vector3(0, 0.7),
+            )
+        ],
+    )
+    planes = [
+        sim.add_flux(
+            0.85, 0.2, 3, mp.FluxRegion(center=pt, size=size), decimation_factor=dec
+        )
+        for pt, size, dec in [
+            (mp.Vector3(1.2), mp.Vector3(0, 2), 1),
+            (mp.Vector3(0, 1.1), mp.Vector3(2, 0), 4),
+        ]
+    ]
+    return sim, planes
+
+
+@unittest.skipUnless(backend, "Requires JAX")
+class TestJax(unittest.TestCase):
+    def compare(self, sim, monitors, steps):
+        self.addCleanup(sim.reset_meep)
+        plan = backend.prepare(sim, steps)
+        result = plan.run()
+        self.assertEqual(sim.meep_time(), 0)
+        sim.run(until=lambda s: s.timestep() >= steps)
+        for actual, monitor in zip(result.flux, monitors, strict=True):
+            reference = np.array(mp.get_fluxes(monitor))
+            self.assertGreater(np.linalg.norm(reference), 1e-9)
+            np.testing.assert_allclose(actual, reference, rtol=3e-4, atol=2e-8)
+
+        # Sample each staggered component away from the symmetry planes.
+        grid = sim.fields.gv
+        index = tuple(
+            n // 2 + offset if n > 1 else 0 for n, offset in zip(plan.shape, (3, 2, 1))
+        )
+        site = sum(i * grid.stride(axis) for axis, i in enumerate(index) if i)
+        x, y, z = index
+        for field, components in (
+            (result.electric, (mp.Ex, mp.Ey, mp.Ez)),
+            (result.magnetic, (mp.Hx, mp.Hy, mp.Hz)),
+        ):
+            expected = [sim.fields.get_field(c, grid.iloc(c, site)) for c in components]
+            np.testing.assert_allclose(
+                field[:, x, y, z], expected, rtol=3e-4, atol=1e-6
+            )
+
+    def test_cylinder_electric(self):
+        self.compare(*cavity(), 301)
+
+    def test_cylinder_magnetic(self):
+        self.compare(*cavity(mp.Hz), 301)
+
+    def test_grid_layout(self):
+        for shift, chunks in [(0.125, 1), (0, 4)]:
+            with self.subTest(shift=shift, chunks=chunks):
+                sim, monitors = cavity(mp.Hz)
+                sim.geometry_center = mp.Vector3(shift, -shift)
+                sim.num_chunks = chunks
+                self.compare(sim, monitors, 301)
+
+    def test_periodic_stretched_pml(self):
+        sim, monitors = cavity(periodic=True)
+        # Halfway through the PML, kappa - sigma = 1 but kappa + sigma = 1.25.
+        sim.boundary_layers = [
+            mp.PML(0.5, direction=mp.X, mean_stretch=1.25, R_asymptotic=np.exp(-16))
+        ]
+        self.compare(sim, monitors, 301)
+
+    def test_slab_convergence(self):
+        # Normal incidence on a lossless slab in vacuum. Place the interfaces
+        # halfway between Ez samples to keep them aligned under refinement.
+        frequency, width, n = 0.7, 0.5, 2.0
+
+        def power(resolution, index):
+            sim = mp.Simulation(
+                cell_size=mp.Vector3(8, 1),
+                resolution=resolution,
+                k_point=mp.Vector3(),
+                boundary_layers=[mp.PML(1, direction=mp.X)],
+                geometry=[
+                    mp.Block(
+                        center=mp.Vector3(0.5 / resolution),
+                        size=mp.Vector3(width, mp.inf),
+                        material=mp.Medium(index=index),
+                    )
+                ],
+                sources=[
+                    mp.Source(
+                        mp.GaussianSource(frequency, fwidth=0.5),
+                        mp.Ez,
+                        mp.Vector3(-2.5),
+                        size=mp.Vector3(0, 1),
+                    )
+                ],
+            )
+            plane = mp.FluxRegion(center=mp.Vector3(2), size=mp.Vector3(0, 0.5))
+            sim.add_flux(frequency, 0, 1, plane, decimation_factor=1)
+            plan = backend.prepare(sim, 80 * resolution)
+            sim.reset_meep()
+            return float(plan.run().flux[0][0])
+
+        phase = 2 * np.pi * n * frequency * width
+        exact = 1 / (1 + ((n - 1 / n) * np.sin(phase) / 2) ** 2)
+        errors = [abs(power(r, n) / power(r, 1) - exact) for r in (8, 16, 32)]
+        for coarse, fine in itertools.pairwise(errors):
+            self.assertLess(fine, coarse / 3)
+        self.assertLess(errors[-1], 0.008)
+
+    def test_strip_3d(self):
+        sim = mp.Simulation(
+            cell_size=mp.Vector3(4, 3, 2.5),
+            resolution=10,
+            geometry=[
+                mp.Block(size=mp.Vector3(mp.inf, 0.7, 0.4), material=mp.Medium(index=2))
+            ],
+            boundary_layers=[mp.PML(0.5)],
+            sources=[
+                mp.Source(
+                    mp.GaussianSource(0.7, fwidth=0.5, cutoff=2),
+                    component=mp.Ey,
+                    center=mp.Vector3(-1),
+                )
+            ],
+        )
+        flux = sim.add_flux(
+            0.7, 0.2, 3, mp.FluxRegion(center=mp.Vector3(1), size=mp.Vector3(0, 1, 1))
+        )
+        self.compare(sim, [flux], 257)
+
+    def test_material_sweep(self):
+        sim, _ = cavity()
+        self.addCleanup(sim.reset_meep)
+        plan = backend.prepare(sim, 201)
+
+        def objective(scale):
+            inv = plan.inverse_epsilon.at[:, 26:34, 20:28].multiply(scale)
+            return plan.run(inv).flux[0][1]
+
+        scales = jnp.array([0.99, 1.0, 1.01], dtype=plan.inverse_epsilon.dtype)
+        values = jax.vmap(objective)(scales)
+        expected = [objective(scale) for scale in scales]
+        self.assertGreater(abs(float(expected[2] - expected[0])), 1e-7)
+        np.testing.assert_allclose(values, expected, rtol=1e-5)
+        np.testing.assert_allclose(jax.lax.map(objective, scales), expected, rtol=1e-5)
+
+    def test_flux_box(self):
+        sim, monitors = cavity()
+        monitors.append(
+            sim.add_flux(
+                0.85,
+                0.2,
+                3,
+                mp.FluxRegion(center=mp.Vector3(-1), size=mp.Vector3(0, 2), weight=-1),
+                mp.FluxRegion(center=mp.Vector3(1), size=mp.Vector3(0, 2)),
+            )
+        )
+        self.compare(sim, monitors, 275)
+
+    def test_incident_subtraction(self):
+        empty, planes = cavity()
+        self.addCleanup(empty.reset_meep)
+        empty.geometry = []
+        incident = backend.prepare(empty, 243).run().spectra
+        empty.run(until=lambda s: s.timestep() >= 243)
+
+        sim, monitors = cavity()
+        self.addCleanup(sim.reset_meep)
+        plan = backend.prepare(sim, 243)
+        total = plan.run().spectra
+        scattered = plan.flux_from_spectra(
+            tuple(x - y for x, y in zip(total, incident, strict=True))
+        )
+        for monitor, plane in zip(monitors, planes, strict=True):
+            sim.load_minus_flux_data(monitor, empty.get_flux_data(plane))
+        sim.run(until=lambda s: s.timestep() >= 243)
+        for actual, monitor in zip(scattered, monitors, strict=True):
+            np.testing.assert_allclose(
+                actual, mp.get_fluxes(monitor), rtol=3e-4, atol=2e-8
+            )
+
+    def test_dft_fields(self):
+        sim, _ = cavity()
+        self.addCleanup(sim.reset_meep)
+        components = [mp.Ez, mp.Hy]
+        regions = [
+            sim.add_dft_fields(
+                components, 0.85, 0.2, 3, center=mp.Vector3(0.76, 0.13), size=size
+            )
+            for size in [mp.Vector3(0, 1), mp.Vector3(1, 1), mp.Vector3()]
+        ]
+        plan = backend.prepare(sim, 301)
+        result = plan.run()
+        sim.run(until=lambda s: s.timestep() >= 301)
+        for plane, actual in zip(regions, result.dft, strict=True):
+            for i, component in enumerate(components):
+                for freq in range(3):
+                    reference = sim.get_dft_array(plane, component, freq)
+                    np.testing.assert_allclose(
+                        actual[i, freq], reference, rtol=4e-4, atol=1e-6
+                    )
+
+    def test_pec_without_pml(self):
+        sim, monitors = cavity()
+        sim.boundary_layers = []
+        self.compare(sim, monitors, 225)
+
+    def test_3d_coupler(self):
+        core = mp.Medium(index=2.0)
+        sim = mp.Simulation(
+            cell_size=mp.Vector3(4, 3, 2),
+            resolution=14,
+            boundary_layers=[mp.PML(0.4)],
+            geometry=[
+                mp.Block(
+                    size=mp.Vector3(mp.inf, 0.45, 0.28),
+                    center=mp.Vector3(0, y),
+                    material=core,
+                )
+                for y in (-0.32, 0.32)
+            ]
+            + [mp.Block(size=mp.Vector3(0.9, 0.35, 0.28), material=core)],
+            sources=[
+                mp.Source(
+                    mp.GaussianSource(0.75, fwidth=0.65, cutoff=2),
+                    component=mp.Ey,
+                    center=mp.Vector3(-1.15, -0.32),
+                )
+            ],
+        )
+        monitors = [
+            sim.add_flux(
+                0.75,
+                0.25,
+                5,
+                mp.FluxRegion(
+                    center=mp.Vector3(1.15, y), size=mp.Vector3(0, 0.55, 0.7)
+                ),
+            )
+            for y in (-0.32, 0.32)
+        ]
+        self.compare(sim, monitors, 370)
+
+    def test_gradient_against_native_meep(self):
+        # Place the block faces halfway between Ez samples so the native
+        # geometry covers exactly the same 8 x 8 patch as the JAX update.
+        def block(epsilon):
+            sim, monitors = cavity()
+            dx = 1 / sim.resolution
+            sim.geometry = [
+                mp.Block(
+                    center=mp.Vector3(-dx / 2, -dx / 2),
+                    size=mp.Vector3(8 * dx, 8 * dx),
+                    material=mp.Medium(epsilon=epsilon),
+                )
+            ]
+            self.addCleanup(sim.reset_meep)
+            return sim, monitors[0]
+
+        def native(epsilon):
+            sim, monitor = block(epsilon)
+            sim.run(until=lambda s: s.timestep() >= 251)
+            return mp.get_fluxes(monitor)[1]
+
+        plan = backend.prepare(block(2.0)[0], 251)
+
+        def objective(epsilon):
+            inv = plan.inverse_epsilon.at[2, 26:34, 20:28].set(1 / epsilon)
+            return plan.run(inv).flux[0][1]
+
+        epsilon, h = 2.1, 0.01
+        value, gradient = jax.value_and_grad(objective)(epsilon)
+        np.testing.assert_allclose(value, native(epsilon), rtol=3e-4)
+        slope = (native(epsilon + h) - native(epsilon - h)) / (2 * h)
+        self.assertGreater(abs(slope), 1e-6)
+        np.testing.assert_allclose(gradient, slope, rtol=0.002)
+
+    def test_unsupported_physics_and_fallback(self):
+        pole = mp.LorentzianSusceptibility(frequency=1.5, gamma=0.1, sigma=1)
+        cases = [
+            (mp.Medium(D_conductivity=0.3), "lossless"),
+            (mp.Medium(mu=1.5), "unit permeability"),
+            (mp.Medium(chi3=0.1), "linear"),
+            (mp.Medium(E_susceptibilities=[pole]), "nondispersive"),
+        ]
+        for material, reason in cases:
+            with self.subTest(reason=reason):
+                sim, monitors = cavity()
+                self.addCleanup(sim.reset_meep)
+                sim.geometry[0].material = material
+                with self.assertRaisesRegex(NotImplementedError, reason):
+                    backend.prepare(sim, 301)
+                self.assertEqual(sim.dft_objects, monitors)
+                sim.run(until=lambda s: s.timestep() >= 301)
+                for monitor in monitors:
+                    self.assertGreater(np.linalg.norm(mp.get_fluxes(monitor)), 1e-9)
+
+    def test_mode_monitor_grid(self):
+        for yee_grid in (True, False):
+            with self.subTest(yee_grid=yee_grid):
+                sim, monitors = cavity()
+                monitor = sim.add_mode_monitor(
+                    0.85,
+                    0.2,
+                    3,
+                    mp.ModeRegion(center=mp.Vector3(0.94), size=mp.Vector3(0, 1.5)),
+                    yee_grid=yee_grid,
+                    decimation_factor=1,
+                )
+                if yee_grid:
+                    with self.assertRaisesRegex(NotImplementedError, "yee_grid"):
+                        backend.prepare(sim, 301)
+                    self.assertIsNone(sim.fields)
+                else:
+                    self.compare(sim, [*monitors, monitor], 301)
+
+    def test_reject_unsupported_dft_before_init(self):
+        for component, options, message in [
+            (mp.Ez, {"yee_grid": True}, "yee_grid"),
+            (mp.Ez, {"persist": True}, "persist"),
+            (mp.Dz, {}, "electric and magnetic"),
+        ]:
+            with self.subTest(component=component, options=options):
+                sim, _ = cavity()
+                sim.add_dft_fields(
+                    [component], 0.85, 0, 1, where=mp.Volume(), **options
+                )
+                with self.assertRaisesRegex(NotImplementedError, message):
+                    backend.prepare(sim, 301)
+                self.assertIsNone(sim.fields)
+
+        sim, monitors = cavity()
+        monitors[0].regions[0].weight = 1j
+        with self.assertRaisesRegex(NotImplementedError, "real flux weights"):
+            backend.prepare(sim, 301)
+        self.assertIsNone(sim.fields)
+
+    def test_reject_unsupported_initialization(self):
+        target, _ = cavity()
+        self.addCleanup(target.reset_meep)
+        target.geometry = []
+        target.init_sim()
+        for reason, hook in [
+            ("boundaries", lambda s: s.set_boundary(mp.High, mp.X, mp.Magnetic)),
+            ("zero initial fields", lambda s: s.initialize_field(mp.Ez, lambda p: 1.0)),
+            ("time-independent", lambda s: s.phase_in_material(target.structure, 1)),
+        ]:
+            with self.subTest(reason=reason):
+                sim, _ = cavity()
+                self.addCleanup(sim.reset_meep)
+                sim.init_sim_hooks.append(partial(hook, sim))
+                with self.assertRaisesRegex(NotImplementedError, reason):
+                    backend.prepare(sim, 100)
+
+    def test_reject_nonzero_initial_state(self):
+        with tempfile.TemporaryDirectory() as directory:
+            sim, _ = cavity()
+            sim.run(until=lambda s: s.timestep() >= 100)
+            sim.dump(directory, dump_structure=False)
+            sim.reset_meep()
+            restored, _ = cavity()
+            self.addCleanup(restored.reset_meep)
+            restored.load(directory, load_structure=False)
+            with self.assertRaisesRegex(NotImplementedError, "checkpoint"):
+                backend.prepare(restored, 201)
+            restored.init_sim()
+            self.assertEqual(restored.timestep(), 100)
+
+        sim, _ = cavity()
+        self.addCleanup(sim.reset_meep)
+        sim.init_sim_hooks.append(lambda: sim.fields.step())
+        with self.assertRaisesRegex(ValueError, "time zero"):
+            backend.prepare(sim, 100)
+        self.assertEqual(sim.timestep(), 1)
+
+    def test_input_contract(self):
+        sim, _ = cavity()
+        self.addCleanup(sim.reset_meep)
+        with self.assertRaisesRegex(ValueError, "positive integer"):
+            backend.prepare(sim, 0)
+        sim.force_complex_fields = True
+        with self.assertRaisesRegex(NotImplementedError, "real Cartesian"):
+            backend.prepare(sim, 100)
+        sim.force_complex_fields = False
+        plan = backend.prepare(sim, 100)
+        with self.assertRaisesRegex(ValueError, "fresh simulation"):
+            backend.prepare(sim, 100)
+        with self.assertRaises(ValueError):
+            plan.run(plan.inverse_epsilon[0])
+        with self.assertRaises(TypeError):
+            plan.run(plan.inverse_epsilon.astype(jnp.complex64))
+        with self.assertRaises(ValueError):
+            plan.flux_from_spectra(())
+
+    def test_double_precision(self):
+        sim, monitors = cavity(mp.Hz)
+        self.addCleanup(sim.reset_meep)
+        if not jax.config.x64_enabled or mp.is_single_precision():
+            with self.assertRaises(ValueError):
+                backend.prepare(sim, 301, dtype=np.float64)
+            return
+        result = backend.prepare(sim, 301, dtype=np.float64).run()
+        self.assertEqual(result.electric.dtype, np.float64)
+        self.assertEqual(result.spectra[0].dtype, np.complex128)
+        sim.run(until=lambda s: s.timestep() >= 301)
+        np.testing.assert_allclose(
+            result.flux[0], mp.get_fluxes(monitors[0]), rtol=1e-10, atol=1e-13
+        )
+
+    def test_upstream_bend(self):
+        from test_bend_flux import TestBendFlux
+
+        bend = TestBendFlux()
+        bend.init()
+        sim = bend.sim
+        self.addCleanup(sim.reset_meep)
+        plan = backend.prepare(sim, 6003)
+        sim.run(until=lambda s: s.timestep() >= plan.steps)
+        for monitor, actual in zip(sim.dft_objects, plan.run().flux, strict=True):
+            reference = np.array(mp.get_fluxes(monitor))
+            self.assertLess(
+                np.linalg.norm(actual - reference), 2e-5 * np.linalg.norm(reference)
+            )
+
+    def test_upstream_ring(self):
+        from test_dft_fields import TestDFTFields
+
+        ring = TestDFTFields()
+        sim = ring.init()
+        self.addCleanup(sim.reset_meep)
+        plane = mp.Volume(
+            center=mp.Vector3(0.35 * ring.sxy), size=mp.Vector3(y=0.8 * ring.sxy)
+        )
+        monitor = sim.add_dft_fields([mp.Ez, mp.Hy], ring.fcen, 0, 1, where=plane)
+        plan = backend.prepare(sim, 4000)
+        sim.run(until=lambda s: s.timestep() >= plan.steps)
+        actual = plan.run().dft[0]
+        for i, c in enumerate((mp.Ez, mp.Hy)):
+            np.testing.assert_allclose(
+                actual[i, 0], sim.get_dft_array(monitor, c, 0), rtol=4e-4, atol=1e-6
+            )
+
+
+if __name__ == "__main__":
+    if backend is not None:
+        jax.config.update("jax_enable_x64", True)
+    unittest.main()

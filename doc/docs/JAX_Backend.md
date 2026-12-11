@@ -1,0 +1,103 @@
+# JAX time stepping
+
+Use `meep.jax_backend` to run a fresh Cartesian simulation for a fixed number
+of steps. Meep initializes the geometry on the CPU. JAX compiles the field
+updates, source injection, Fourier accumulation and flux integration.
+Ordinary `sim.run()` is unchanged.
+
+Rebuild the serial Python interface from this branch. Its extension copies
+Meep's staggered material coefficients, PML profiles and sampled currents
+into arrays owned by the plan. No external solver is required. Install JAX
+in the same environment, for example `pip install 'jax==0.6.2'` for CPU or
+`pip install 'jax[cuda12]==0.6.2'` for NVIDIA on Linux. JAX is optional
+and is imported only when you import this module.
+
+```python
+import jax
+import jax.numpy as jnp
+import meep as mp
+from meep import jax_backend
+
+sim = mp.Simulation(
+    resolution=12,
+    cell_size=mp.Vector3(5, 4),
+    boundary_layers=[mp.PML(0.5)],
+    geometry=[mp.Cylinder(radius=0.61, material=mp.Medium(index=2.1))],
+    sources=[mp.Source(mp.GaussianSource(0.85, fwidth=0.65, cutoff=2),
+                       component=mp.Ez, center=mp.Vector3(-1.3, 0.1))],
+)
+plane = mp.FluxRegion(center=mp.Vector3(1.2), size=mp.Vector3(0, 2))
+sim.add_flux(0.85, 0.2, 3, plane)
+plan = jax_backend.prepare(sim, steps=301)
+result = jax.block_until_ready(plan.run())
+print(result.electric.device, result.flux[0])
+```
+
+To select an NVIDIA GPU, pass `device=jax.devices("gpu")[0]` to `prepare`.
+On an Apple M3, single-precision simulations and gradients were tested
+with `jax==0.12.1` and `jax-graft==0.0.5`. Set `JAX_PLATFORMS=mtl` and
+`JAX_ENABLE_X64=0` before starting Python and pass `device=jax.devices("mtl")[0]`.
+
+The first call includes compilation. Each call starts from zero fields. The native
+simulation stays at step zero and can still run as a reference. If JAX
+rejects a material after initialization, the native grid and monitors
+remain available for `sim.run()`. Call
+`sim.reset_meep()` after preparation to release the native grid if you only
+need the plan. Time subsequent calls with `jax.block_until_ready` as above.
+
+Fields default to float32 and spectra to complex64. For float64 fields and
+complex128 spectra, use double-precision Meep, set `JAX_ENABLE_X64=1` before
+starting Python, and pass `dtype=jnp.float64` to `prepare`.
+
+* `electric` and `magnetic` are staggered fields with shape
+  `(3, nx, ny, nz)` and `nz=1` in 2D. H trails E by half a time step.
+* `flux` holds a vector per monitor, summing weighted regions.
+* `dft` holds centered fields by monitor, component, frequency and position.
+* `spectra` holds complex tangential fields by flux plane. For scattering,
+  subtract incident fields before calling `plan.flux_from_spectra`. Use
+  identical monitor layouts, frequencies, decimation and timing.
+
+For a flux-only sweep, compile the output selection with the solve so JAX
+can omit unused field outputs. Reuse the same function for each design.
+
+```python
+flux = jax.jit(lambda inv: plan.run(inv).flux)
+print(flux(plan.inverse_epsilon)[0])
+```
+
+## Sweep and differentiate a material parameter
+
+```python
+def objective(scale):
+    inv = plan.inverse_epsilon.at[:, 26:34, 20:28].multiply(scale)
+    return plan.run(inv).flux[0][1]
+
+value, slope = jax.value_and_grad(objective)(1.0)
+scales = jnp.array([0.99, 1.0, 1.01], dtype=plan.inverse_epsilon.dtype)
+sweep = jax.lax.map(objective, scales)
+print(value, slope, sweep)
+```
+
+The gradient applies to diagonal inverse permittivity at Yee sites.
+Reverse mode saves intermediate states and recomputes blocks of steps, so
+it needs more memory than a forward solve.
+Prepare a new plan if geometry smoothing, off-diagonal terms, source
+profiles or boundaries change. The sweep reuses the plan and returns one
+flux value per scale. `jax.lax.map` runs one design at a time. To trade
+memory for parallelism, pass `batch_size=2` or use `jax.vmap(objective)(scales)`
+to evaluate all designs together.
+
+Start from zero fields and keep materials fixed during each run. Use real,
+linear, lossless, nondispersive 2D or 3D dielectrics with unit permeability,
+ordinary current sources and interior monitors. Each axis supports a pair
+of PEC or zero-phase periodic boundaries. PML layers are supported.
+DFT field and mode monitors require
+`yee_grid=False`. Leave `persist=False` for DFT fields. Mode monitors
+return flux only. JAX cannot resume a checkpoint or a simulation that
+has already stepped. Use native Meep for symmetry reduction,
+complex fields, mode decomposition, near-to-far transforms or adaptive stops.
+
+The serial `make -C python check-adjoint` job compares fields, flux and
+gradients against Meep. To run only the backend tests after building,
+use `PYTHONPATH=python python python/tests/test_jax_backend.py` from the
+repository root.

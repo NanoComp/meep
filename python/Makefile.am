@@ -29,11 +29,13 @@ else
   MPBPYTEST =
 endif
 
+# The serial check-adjoint job installs JAX and can also test time stepping.
 ADJOINT_TESTS =                                \
     $(TEST_DIR)/test_adjoint_solver.py         \
     $(TEST_DIR)/test_adjoint_utils.py          \
     $(TEST_DIR)/test_adjoint_cyl.py            \
-    $(TEST_DIR)/test_adjoint_jax.py
+    $(TEST_DIR)/test_adjoint_jax.py            \
+    $(TEST_DIR)/test_jax_backend.py
 
 TESTS =                                        \
     $(TEST_DIR)/test_3rd_harm_1d.py            \
@@ -244,7 +246,7 @@ BUILT_SOURCES = meep-python.cxx __init__.py meep.py
 # untracked files in tests/ and examples/ are not included in the tarball.
 # The MPI- and MPB-dependent tests are listed separately because $(TESTS)
 # depends on the configure options.  coupler.gds is read by examples/coupler.py.
-EXTRA_DIST = $(BUILT_SOURCES) meep.i mpb.i numpy.i vec.i meep-python.hpp typemap_utils.cpp materials.py \
+EXTRA_DIST = $(BUILT_SOURCES) meep.i mpb.i numpy.i vec.i meep-python.hpp typemap_utils.cpp yee_data.hpp materials.py \
              $(TESTS) $(ADJOINT_TESTS) $(MATERIAL_DISPERSION_TEST) $(MPB_TESTS)     \
              $(TEST_DIR)/utils.py $(TEST_DATA_FILES) $(EXAMPLES) $(EXAMPLE_DIR)/coupler.gds
 CLEANFILES = .coverage
@@ -325,7 +327,7 @@ HPPFILES=                                    \
  $(top_srcdir)/src/meepgeom.hpp              \
  $(top_srcdir)/src/material_data.hpp         \
  $(top_srcdir)/src/adjust_verbosity.hpp      \
- meep-python.hpp
+ meep-python.hpp yee_data.hpp
 
 if MEEP_SWIG_PYTHON_THREADS
 SWIG_MEEP_FLAGS = -threads
@@ -406,6 +408,7 @@ HL_IFACE =                  \
     $(srcdir)/binary_partition_utils.py       \
     $(srcdir)/chunk_balancer.py       \
     $(srcdir)/geom.py       \
+    $(srcdir)/jax_backend.py \
     $(srcdir)/simulation.py \
     $(srcdir)/source.py     \
     $(srcdir)/timing_measurements.py       \
