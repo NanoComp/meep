@@ -2,9 +2,17 @@
 # Python User Interface
 ---
 
-This page is a listing of the functions exposed by the Python interface. For a gentler introduction, see [Tutorial/Basics](Python_Tutorials/Basics.md). Note that this page is not a complete listing of all functions. In particular, because of the [SWIG wrappers](#swig-wrappers), every function in the C++ interface is accessible from the Python module, but not all of these functions are documented or intended for end users. See also the instructions for [Parallel Meep](Parallel_Meep.md).
+This page is the reference for Meep's Python interface: the classes, functions, and constants provided by the `meep` module. If you are new to Meep, start with the [Basics tutorial](Python_Tutorials/Basics.md). For running simulations on multiple processors, see [Parallel Meep](Parallel_Meep.md).
 
-The Python API functions and classes can be found in the `meep` module, which should be installed in your Python system by Meep's `make install` script. If you installed into a nonstandard location (e.g. your home directory), you may need to set the `PYTHONPATH` environment variable as documented in [Building From Source](Build_From_Source.md#building-from-source). You typically import the `meep` module in Python via `import meep as mp`.
+The `meep` module is distributed as the `pymeep` package, which can be installed from [Conda](Installation.md#conda-packages) or [PyPI](Installation.md#pypi-packages) (`pip install pymeep`). See [Installation](Installation.md) for details. If you built Meep from source into a nonstandard location (e.g., your home directory), you may need to add that location to the `PYTHONPATH` environment variable. By convention, the module is imported as
+
+```python
+import meep as mp
+```
+
+and the examples throughout this documentation use the `mp.` prefix.
+
+This page documents the high-level interface intended for end users and is not an exhaustive listing. Because the Python module is generated from the C++ library using [SWIG](#swig-wrappers), the functions of the C++ interface are also accessible from Python, but most of them are internal and not documented here.
 
 [TOC]
 
@@ -3049,16 +3057,7 @@ to be called on all processes, but only generates a plot on the master process.
 * `eps_parameters`: a `dict` of optional plotting parameters that override the
   default parameters for the geometry.
     - `interpolation='spline36'`: interpolation algorithm used to upsample the pixels.
-    - `interpolation_stage='rgba'`: whether the interpolation is applied to the colors
-      (`'rgba'`) or to the permittivity values before they are mapped to colors (`'data'`).
-      Interpolating the permittivity overshoots at sharp interfaces and produces spurious
-      values (e.g., below 1 next to vacuum) that are drawn in the wrong colors.
-    - `cmap='binary'`: the color map of the geometry for permittivities $\varepsilon \geq 1$.
-      Vacuum ($\varepsilon = 1$) is drawn in the low-end color of `cmap` (white for `'binary'`).
-    - `cmap_negative='YlOrBr'`: the color map for permittivities $\varepsilon < 1$, such as
-      the negative real part of the permittivity of a metal at optical frequencies. Its
-      low end is used just below $\varepsilon = 1$ and its high end at the smallest permittivity.
-      Ignored if `norm`, `vmin`, or `vmax` is specified.
+    - `cmap='binary'`: the color map of the geometry
     - `alpha=1.0`: transparency of geometry
     - `contour=False`: if `True`, plot a contour of the geometry rather than its image
     - `contour_linewidth=1`: line width of the contour lines if `contour=True`
