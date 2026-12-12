@@ -626,7 +626,7 @@ class TestJax(unittest.TestCase):
         self.assertEqual(sim.timestep(), 1)
 
     def test_input_contract(self):
-        sim, _ = cavity()
+        sim, own = cavity()
         self.addCleanup(sim.reset_meep)
         with self.assertRaisesRegex(ValueError, "positive integer"):
             backend.prepare(sim, 0)
@@ -636,6 +636,11 @@ class TestJax(unittest.TestCase):
             backend.prepare(sim, until=10, until_after_sources=10)
         with self.assertRaisesRegex(ValueError, "maximum_run_time"):
             backend.prepare(sim, until=mp.stop_when_dft_decayed(tol=1e-4))
+        with self.assertRaisesRegex(ValueError, "tol=1e-5"):
+            backend.prepare(sim, 100, until=mp.stop_when_flux_decayed(own[0]))
+        with self.assertRaisesRegex(ValueError, "finite and positive"):
+            backend.prepare(sim, 100, until=mp.stop_when_dft_decayed(tol=np.nan))
+        self.assertIsNone(sim.fields)
         _, monitors = cavity()
         with self.assertRaisesRegex(ValueError, "another simulation"):
             backend.prepare(sim, 100, until=mp.stop_when_flux_decayed(monitors[0]))

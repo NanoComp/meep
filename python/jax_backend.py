@@ -204,7 +204,14 @@ def _monitor(sim, monitor, region, grid_shape, steps, dtype):
     )
 
 
-def _field_decay(sim, shape, dtype, times, window, component, point, decay, stride):
+def _step_at(dt, time, *, strict=False):
+    # Meep compares against fields::round_time(), even in double precision.
+    search = bisect_right if strict else bisect_left
+    return search(range(2**31), time, key=lambda i: float(np.float32(i * dt)))
+
+
+def _field_decay(window, component, point, decay, stride, sim, solver):
+    shape, dtype = solver.shape, solver.dtype
     axis, magnetic = _component(component)
     # Interpolate on this component's Yee lattice, as in get_field_point.
     origin = sim.fields.gv.iloc(component, 0)
@@ -223,15 +230,13 @@ def _field_decay(sim, shape, dtype, times, window, component, point, decay, stri
     indices = np.ravel_multi_index(tuple(sites), shape)
     weights = weights[keep].astype(dtype)
 
-    # Native windows end strictly after the previous rounded time plus dt.
-    # Compute the boundaries once, even on devices without double precision.
-    if not np.isfinite(window) or window <= 0:
-        raise ValueError("Field decay requires a positive time window")
-    ends = np.zeros(len(times), dtype=bool)
-    end = times.searchsorted(window, side="right")
-    while end < len(times):
+    # Each window starts at the rounded time of the previous check.
+    dt = sim.fields.dt
+    ends = np.zeros(solver.steps + 1, dtype=bool)
+    end = _step_at(dt, window, strict=True)
+    while end <= solver.steps:
         ends[end] = True
-        end = times.searchsorted(times[end] + window, side="right")
+        end = _step_at(dt, float(np.float32(end * dt)) + window, strict=True)
 
     def check(state, step, history):
         current, peak = history
@@ -252,62 +257,51 @@ def _power(monitors, spectra, group):
     return sum(weight * monitors[i].read(spectra[i]) for weight, i in group)
 
 
-def _dft_decay(sim, solver, times, flux, tol, minimum, maximum):
+def _dft_norm(monitors, spectra, single):
+    # Protect weak first arrivals from underflow when emulating a double
+    # precision Meep build with single precision fields.
+    scale = 1
+    if not single and spectra[0].dtype == jnp.complex64:
+        scale = jnp.max(jnp.stack([jnp.max(jnp.abs(s)) for s in spectra]))
+        scale = jnp.where(scale == 0, 1, scale)
+        spectra = tuple(s / scale for s in spectra)
+    return scale * jnp.sqrt(sum(m.norm2(s) for m, s in zip(monitors, spectra)))
+
+
+def _dft_decay(flux, tol, minimum, maximum, precision, sim, solver):
     f = sim.fields
-    monitors = solver.monitors
-    if not monitors or not f.dft_maxfreq():
+    if not solver.monitors or not f.dft_maxfreq():
         raise ValueError("DFT decay requires a nonzero monitor frequency")
     interval = int(max(1 / f.dft_maxfreq() / f.dt, f.max_decimation()))
-    single = mp.is_single_precision()
-    group = None
-    if flux is None:
-        precision = np.float64 if jax.config.x64_enabled else np.float32
-        zero = precision(0)
-    else:
+    first = min(_step_at(f.dt, minimum), solver.steps + 1)
+    limit = min(_step_at(f.dt, maximum or np.inf, strict=True), solver.steps + 1)
+    by_flux = flux is not None
+    if by_flux:
         fluxes = [m for m in sim.dft_objects if isinstance(m, mp.DftFlux)]
         group = solver.groups[fluxes.index(flux)]
-        precision = solver.dtype
+        read = partial(_power, solver.flux_planes, group=group)
         zero = np.zeros(len(flux.freq), dtype=precision)
-    if tol < np.finfo(precision).eps:
-        raise ValueError("Increase the decay tolerance or use double precision")
-
-    first = int(times.searchsorted(minimum))
-    limit = int(times.searchsorted(maximum, side="right")) if maximum else len(times)
+    else:
+        read = partial(_dft_norm, solver.monitors, single=mp.is_single_precision())
+        zero = precision(0)
 
     def check(state, step, history):
         last, previous, peak = history
         due = step > last + interval
-
-        def read():
-            spectra = state[-1]
-            if group is not None:
-                return _power(monitors, spectra, group)
-            # Native Meep squares in its build precision. When emulating
-            # double precision, protect weak first arrivals from underflow
-            # in float32, which would shift all subsequent comparisons.
-            scale = 1
-            if not single and spectra[0].dtype == jnp.complex64:
-                scale = jnp.max(jnp.stack([jnp.max(jnp.abs(s)) for s in spectra]))
-                scale = jnp.where(scale == 0, 1, scale)
-                spectra = tuple(s / scale for s in spectra)
-            norm2 = sum(m.norm2(s) for m, s in zip(monitors, spectra))
-            return scale * jnp.sqrt(norm2)
-
-        current = lax.cond(due, read, lambda: previous)
+        current = lax.cond(due, read, lambda _: previous, state[-1])
         change = jnp.abs(current - previous)
-        if group is None:
-            # DFT norm checks restart the clock after a nonzero reading.
-            compare = due & (previous != 0)
-            last = jnp.where(compare, step, last)
-        else:
-            # The first flux spectrum is a baseline, even if all bins are zero.
+        # Flux takes the first spectrum as a baseline, including zero bins.
+        # The DFT norm only restarts its clock after a nonzero reading.
+        if by_flux:
             compare = due & (last != 0)
             change = jnp.where(compare, change, 0)
             last = jnp.where(due, step, last)
+        else:
+            compare = due & (previous != 0)
+            last = jnp.where(compare, step, last)
         peak = jnp.maximum(peak, change)
-        history = (last, current, peak)
-        converged = compare & jnp.all(change <= tol * peak) & (step >= first)
-        return history, converged & (step < limit)
+        hit = compare & (step >= first) & (step < limit) & jnp.all(change <= tol * peak)
+        return (last, current, peak), hit
 
     return check, (0, zero, zero)
 
@@ -411,18 +405,8 @@ class _Yee:
                     _monitor(sim, monitor, None, self.shape, steps, dtype)
                 )
         self.monitors = self.flux_planes + self.field_regions
-        self.conditions = []
-        if conditions:
-            times = (np.arange(steps + 1) * f.dt).astype(np.float32).astype(np.float64)
-            self.source_end = int(times.searchsorted(start))
-            for stop in conditions:
-                if hasattr(stop, "_field_decay"):
-                    condition = _field_decay(
-                        sim, self.shape, dtype, times, *stop._field_decay
-                    )
-                else:
-                    condition = _dft_decay(sim, self, times, *stop._dft_decay)
-                self.conditions.append(condition)
+        self.source_end = start
+        self.conditions = [build(sim, self) for build in conditions]
         # In 2D, Hz couples only to Ex/Ey and Ez only to Hx/Hy, unless
         # the material tensor couples the out-of-plane polarization.
         polarizations = {(i == 2) != magnetic for magnetic, i, *_ in self.sources}
@@ -659,30 +643,46 @@ class Plan:
         return self._solve(jax.device_put(inverse_epsilon, self.inverse_epsilon.device))
 
 
-def _schedule(sim, steps, until, until_after_sources):
+def _schedule(sim, steps, until, until_after_sources, dtype):
     if steps is not None and (type(steps) is not int or steps < 1):
         raise ValueError("steps must be a positive integer")
     if until is not None and until_after_sources is not None:
         raise ValueError("Specify only one of until and until_after_sources")
     after = until_after_sources is not None
     rules = until_after_sources if after else until
+    if not isinstance(rules, list):
+        rules = [] if rules is None else [rules]
+
     duration = maximum = np.inf
     conditions = []
-    if rules is None:
-        rules = []
-    for rule in rules if isinstance(rules, list) else [rules]:
+    for rule in rules:
         if isinstance(rule, Real):
             if not np.isfinite(rule) or rule < 0:
                 raise ValueError("Expected a finite, nonnegative duration")
             duration = min(duration, float(rule))
         elif hasattr(rule, "_field_decay"):
-            conditions.append(rule)
+            window, _, _, decay, _ = rule._field_decay
+            if not np.isfinite(window) or window <= 0:
+                raise ValueError("Field decay requires a positive time window")
+            if not np.isfinite(decay) or decay <= 0:
+                raise ValueError("decay_by must be finite and positive")
+            conditions.append(partial(_field_decay, *rule._field_decay))
         elif hasattr(rule, "_dft_decay"):
-            monitor, _, _, limit = rule._dft_decay
-            if monitor is not None and monitor not in sim.dft_objects:
+            flux, tol, _, limit = rule._dft_decay
+            if flux is not None and flux not in sim.dft_objects:
                 raise ValueError("Flux monitor belongs to another simulation")
+            precision = np.float64 if flux is None and jax.config.x64_enabled else dtype
+            if not isinstance(tol, Real) or not np.isfinite(tol) or tol <= 0:
+                raise ValueError("tol must be finite and positive")
+            if tol < np.finfo(precision).eps:
+                hint = "Increase tol."
+                if precision == np.float32:
+                    hint = "Try tol=1e-5 or use JAX_ENABLE_X64=1 and dtype=np.float64."
+                raise ValueError(
+                    f"tol={tol:g} is below {precision.__name__} precision. {hint}"
+                )
             maximum = min(maximum, limit or np.inf)
-            conditions.append(rule)
+            conditions.append(partial(_dft_decay, *rule._dft_decay, precision))
         else:
             raise NotImplementedError(
                 "Expected a time, stop_when_fields_decayed, stop_when_dft_decayed "
@@ -692,27 +692,18 @@ def _schedule(sim, steps, until, until_after_sources):
         raise ValueError("Provide steps, a duration or a finite maximum_run_time")
 
     sim.init_sim()
-    start = sim.fields.last_source_time() if after else 0
-    # Match fields::round_time even at fractional grid times. Durations
-    # include the endpoint, while maximum_run_time stops strictly after it.
     dt = sim.fields.dt
-
-    def clock(i):
-        return float(np.float32(i * dt))
-
-    grid = range(2**31)
-    if steps is None:
-        steps = len(grid)
+    start = sim.fields.last_source_time() if after else 0
+    source_end = _step_at(dt, start) if after else 0
+    steps = steps or 2**31
     if np.isfinite(duration):
-        steps = min(steps, bisect_left(grid, start + duration, key=clock))
+        steps = min(steps, _step_at(dt, start + duration))
     if np.isfinite(maximum):
-        limit = max(
-            bisect_left(grid, start, key=clock), bisect_right(grid, maximum, key=clock)
-        )
-        steps = min(steps, limit)
-    if not 0 < steps < len(grid):
+        # Native maximum_run_time is absolute and uses a strict comparison.
+        steps = min(steps, max(source_end, _step_at(dt, maximum, strict=True)))
+    if not 0 < steps < 2**31:
         raise ValueError("Run must span 1 to 2**31-1 steps. Check the source end time.")
-    return steps, conditions, start
+    return steps, conditions, min(source_end, steps + 1)
 
 
 def prepare(
@@ -767,7 +758,7 @@ def prepare(
             raise NotImplementedError(
                 "JAX requires centered mode monitors (yee_grid=False)"
             )
-    steps, conditions, start = _schedule(sim, steps, until, until_after_sources)
+    steps, conditions, start = _schedule(sim, steps, until, until_after_sources, dtype)
     if sim.timestep() != 0:
         raise ValueError("JAX requires a simulation at time zero")
     # Keep native monitors usable for sim.run() if plan construction fails.

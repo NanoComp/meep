@@ -141,9 +141,9 @@ print(result.steps, result.converged)
 Use `mp.stop_when_fields_decayed(3, mp.Ez, mp.Vector3(1, 0), 1e-5)`
 for a single interior field component or `mp.stop_when_dft_decayed(tol=1e-5)`
 for the norm of all Fourier fields. Flux decay checks every frequency of
-one monitor. For the default DFT or flux tolerance of `1e-11`, use double
-precision. Set `minimum_run_time` on a flux or DFT condition if a
-signal may arrive late.
+one monitor. For single precision, start with `tol=1e-5` and check against a
+longer run. To use Meep's default `1e-11`, enable `JAX_ENABLE_X64=1` and
+pass `dtype=jnp.float64`. Set `minimum_run_time` if a signal may arrive late.
 
 Checks run on the device. A list stops on the first satisfied condition.
 Supply a numeric time limit as above, a `steps` cap from time zero, or a
