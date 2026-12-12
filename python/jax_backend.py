@@ -695,4 +695,5 @@ def prepare(sim, steps, *, device=None, dtype=np.float32, until_after_sources=No
     # Keep native monitors usable for sim.run() if plan construction fails.
     # reset_meep() would discard the caller's monitor registrations.
     sim._evaluate_dft_objects()
+    sim._check_material_frequencies()
     return Plan(sim, steps, device, dtype, until_after_sources)

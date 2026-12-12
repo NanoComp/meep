@@ -96,6 +96,15 @@ class TestJax(unittest.TestCase):
         ]
         self.compare(sim, monitors, 301)
 
+    def test_material_frequency_warning(self):
+        from meep.materials import Si
+
+        sim, _ = cavity()
+        self.addCleanup(sim.reset_meep)
+        sim.geometry[0].material = Si
+        with self.assertWarnsRegex(RuntimeWarning, "DFT frequency"):
+            backend.prepare(sim, 10)
+
     def test_dispersive_waveguide(self):
         # Both poles cross chunk boundaries and extend into the PML.
         sim, monitors = cavity(mp.Hz)
