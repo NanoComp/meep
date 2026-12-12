@@ -21,12 +21,15 @@ class Result(NamedTuple):
     flux: tuple
     spectra: tuple
     dft: tuple
+    steps: jax.Array
+    converged: jax.Array | None
 
 
 class _Monitor(NamedTuple):
     shape: tuple
     accumulate: Callable
     read: Callable
+    norm2: Callable
 
 
 def _component(c):
@@ -50,6 +53,7 @@ def _monitor(sim, monitor, region, grid_shape, steps, dtype):
     flux = isinstance(monitor, mp.DftFlux)
     if flux:
         volume = sim._volume_from_kwargs(center=region.center, size=region.size)
+        region_weight = complex(region.weight).real
         normal = region.direction
         if normal == mp.AUTOMATIC:
             normal = sim.fields.normal_direction(volume)
@@ -67,6 +71,11 @@ def _monitor(sim, monitor, region, grid_shape, steps, dtype):
     *coords, weights = sim.get_array_metadata(vol=volume)
     weights = weights.reshape(tuple(map(len, coords))).astype(dtype, copy=False)
     origin = sim.fields.gv.little_corner()
+    # A zero-thickness plane can span one or two native DFT samples. The
+    # distinction matters for decay, which uses the unweighted H samples.
+    shift = mp.zero_ivec(sim.fields.gv.dim)
+    lower = sim.fields.vec2diel_floor(volume.get_min_corner(), sim.resolution, shift)
+    upper = sim.fields.vec2diel_ceil(volume.get_max_corner(), sim.resolution, shift)
     bounds, reductions = [], []
     for axis, (ticks, n) in enumerate(zip(coords, grid_shape)):
         if n == 1:
@@ -76,18 +85,17 @@ def _monitor(sim, monitor, region, grid_shape, steps, dtype):
         # Meep centers monitors on odd half-grid coordinates, including
         # when a translated cell has an odd lower corner.
         first = ticks[0] * sim.resolution - (origin.in_direction(axis) // 2 + 0.5)
-        if len(ticks) == 1:
-            lo = int(np.floor(first))
+        lo = (lower.in_direction(axis) - origin.in_direction(axis)) // 2
+        hi = (upper.in_direction(axis) - origin.in_direction(axis)) // 2 + 1
+        if len(ticks) == 1 and hi == lo + 1:
+            reductions.append((axis, None))
+        elif len(ticks) == 1:
             offset = dtype(first - lo)
-            hi = lo + 2
             reductions.append((axis, offset))
             bracket = np.array([1 - offset, offset], dtype=dtype)
             weights = weights * bracket.reshape(
                 tuple(2 if a == axis else 1 for a in range(3))
             )
-        else:
-            lo = round(first)
-            hi = lo + len(ticks)
         if lo < 0 or hi >= n:
             raise NotImplementedError("Monitor regions must be inside the cell")
         bounds.append((lo, hi))
@@ -149,6 +157,18 @@ def _monitor(sim, monitor, region, grid_shape, steps, dtype):
             weights * jnp.real(ej * hk.conj() - ek * hj.conj()), axis=(1, 2, 3)
         )
 
+    def norm2(s):
+        def squares(x):
+            return jnp.sum(
+                x.real**2 + x.imag**2,
+                dtype=jnp.float64 if jax.config.x64_enabled else dtype,
+            )
+
+        # Native flux chunks store the cubature and region weight on E only.
+        if flux:
+            return squares(s[:2] * weights * region_weight) + squares(s[2:])
+        return squares(s)
+
     def read_fields(s):
         for axis, offset in reversed(reductions):
             low = lax.index_in_dim(s, 0, axis=axis + 2, keepdims=False)
@@ -162,10 +182,123 @@ def _monitor(sim, monitor, region, grid_shape, steps, dtype):
         (len(components), len(freqs), *shape),
         accumulate,
         power if flux else read_fields,
+        norm2,
     )
 
 
-def _scan(update, state, steps):
+def _field_decay(sim, shape, dtype, times, window, component, point, decay, stride):
+    axis, magnetic = _component(component)
+    # Interpolate on this component's Yee lattice, as in get_field_point.
+    origin = sim.fields.gv.iloc(component, 0)
+    p = np.array(
+        [
+            x * sim.resolution - origin.in_direction(a) / 2 if shape[a] > 1 else 0
+            for a, x in enumerate(mp.Vector3(*point))
+        ]
+    )
+    corners = np.indices((2, 2, 2)).reshape(3, -1)
+    weights = np.prod(np.where(corners, p[:, None] % 1, 1 - p[:, None] % 1), axis=0)
+    keep = weights > 1e-13
+    sites = np.floor(p).astype(int)[:, None] + corners[:, keep]
+    if np.any(sites < 0) or np.any(sites >= np.array(shape)[:, None]):
+        raise ValueError("Field decay requires an interior sampling point")
+    indices = np.ravel_multi_index(tuple(sites), shape)
+    weights = weights[keep].astype(dtype)
+
+    # Native windows end strictly after the previous rounded time plus dt.
+    # Compute the boundaries once, even on devices without double precision.
+    if not np.isfinite(window) or window <= 0:
+        raise ValueError("Field decay requires a positive time window")
+    ends = np.zeros(len(times), dtype=bool)
+    end = times.searchsorted(window, side="right")
+    while end < len(times):
+        ends[end] = True
+        end = times.searchsorted(times[end] + window, side="right")
+
+    def check(state, step, history):
+        current, peak = history
+        field = state[2 if magnetic else 3][axis]
+        value = jnp.dot(field.ravel()[indices], weights)
+        current = jnp.where(step % stride == 0, jnp.maximum(current, value**2), current)
+        due = jnp.asarray(ends)[step]
+        peak = jnp.maximum(peak, current)
+        return (
+            (jnp.where(due, 0, current), peak),
+            due & (current <= decay * peak),
+            False,
+        )
+
+    return check, (dtype(0), dtype(0))
+
+
+def _dft_decay(sim, monitors, times, tol, minimum, maximum):
+    f = sim.fields
+    if not monitors or not f.dft_maxfreq():
+        raise ValueError("DFT decay requires a nonzero monitor frequency")
+    interval = int(max(1 / f.dft_maxfreq() / f.dt, f.max_decimation()))
+    single = mp.is_single_precision()
+    precision = np.float64 if jax.config.x64_enabled else np.float32
+    if tol < np.finfo(precision).eps:
+        raise ValueError("Increase the DFT tolerance or enable JAX_ENABLE_X64=1")
+
+    first = int(times.searchsorted(minimum))
+    limit = int(times.searchsorted(maximum, side="right")) if maximum else len(times)
+
+    def check(state, step, history):
+        last, previous, peak = history
+        due = step > last + interval
+
+        def norm():
+            # Native Meep squares in its build precision. When emulating
+            # double precision, protect weak first arrivals from underflow
+            # in float32, which would shift all subsequent comparisons.
+            spectra = state[-1]
+            scale = 1
+            if not single and spectra[0].dtype == jnp.complex64:
+                scale = jnp.max(jnp.stack([jnp.max(jnp.abs(s)) for s in spectra]))
+                scale = jnp.where(scale == 0, 1, scale)
+                spectra = tuple(s / scale for s in spectra)
+            norm2 = sum(m.norm2(s) for m, s in zip(monitors, spectra))
+            return scale * jnp.sqrt(norm2)
+
+        current = lax.cond(due, norm, lambda: previous)
+        change = jnp.abs(current - previous)
+        peak = jnp.maximum(peak, change)
+        # Meep starts a new interval only after the first nonzero reading.
+        compare = due & (previous != 0)
+        history = (jnp.where(compare, step, last), current, peak)
+        converged = compare & (change <= tol * peak) & (step >= first)
+        return history, converged, step >= limit
+
+    return check, (0, precision(0), precision(0))
+
+
+def _scan_until(update, state, steps, source_end, condition):
+    check, history = condition
+
+    def advance(carry, t):
+        state, history, _, _, _ = carry
+        state, _ = update(state, t)
+        step = t + 1
+        history, decayed, expired = check(state, step, history)
+        # Track the peak even while the sources are on.
+        stop = (step >= source_end) & (decayed | expired)
+        return (state, history, step, stop, stop & jnp.logical_not(expired)), None
+
+    # A bounded scan skips field updates after decay and supports reverse mode.
+    initial = (state, history, 0, False, False)
+    state, _, count, _, converged = _scan(advance, initial, steps, done=lambda c: c[3])
+    return state, count, converged
+
+
+def _scan(update, state, steps, done=None):
+    # Skip whole blocks once the condition is satisfied, including during replay.
+    def guard(fn):
+        if done is None:
+            return fn
+        return lambda c, t: lax.cond(done(c), lambda c, _: (c, None), fn, c, t)
+
+    update = guard(update)
     # Bound reverse-mode storage by rematerializing short blocks. Prefer a
     # divisor near sqrt(steps) to avoid compiling the entire step a second
     # time for a short remainder. Keep a bounded tail for prime step counts.
@@ -178,10 +311,10 @@ def _scan(update, state, steps):
     count = end // block
     group = next(n for n in range(isqrt(count), 0, -1) if count % n == 0)
     times = jnp.arange(end).reshape(count, block)
-    run = jax.checkpoint(partial(lax.scan, update))
+    run = guard(jax.checkpoint(partial(lax.scan, update)))
     if group > 1:
         times = times.reshape(-1, group, block)
-        run = jax.checkpoint(partial(lax.scan, run))
+        run = guard(jax.checkpoint(partial(lax.scan, run)))
     state, _ = lax.scan(run, state, times)
     if end < steps:
         state, _ = lax.scan(update, state, jnp.arange(end, steps))
@@ -191,7 +324,9 @@ def _scan(update, state, steps):
 class _Yee:
     """Static grid and operators captured by JAX. Holds no live Meep driver."""
 
-    def __init__(self, sim, steps, dtype, tensors, profiles, sources):
+    def __init__(
+        self, sim, steps, dtype, tensors, profiles, sources, until_after_sources
+    ):
         f = sim.fields
         grid = f.gv
         self.steps, self.dtype = steps, dtype
@@ -235,6 +370,18 @@ class _Yee:
                     _monitor(sim, monitor, None, self.shape, steps, dtype)
                 )
         self.monitors = self.flux_planes + self.field_regions
+        self.condition = None
+        if until_after_sources is not None:
+            times = (np.arange(steps + 1) * f.dt).astype(np.float32).astype(np.float64)
+            self.source_end = int(times.searchsorted(f.last_source_time()))
+            if hasattr(until_after_sources, "_field_decay"):
+                self.condition = _field_decay(
+                    sim, self.shape, dtype, times, *until_after_sources._field_decay
+                )
+            else:
+                self.condition = _dft_decay(
+                    sim, self.monitors, times, *until_after_sources._dft_decay
+                )
         # In 2D, Hz couples only to Ex/Ey and Ez only to Hx/Hy, unless
         # the material tensor couples the out-of-plane polarization.
         polarizations = {(i == 2) != magnetic for magnetic, i, *_ in self.sources}
@@ -383,9 +530,14 @@ class _Yee:
             zero if self.store_w else (),
             initial,
         )
-        state = _scan(
-            lambda carry, t: self.update(inverse, carry, t), state, self.steps
-        )
+        update = partial(self.update, inverse)
+        if self.condition is None:
+            state = _scan(update, state, self.steps)
+            steps, converged = self.steps, None
+        else:
+            state, steps, converged = _scan_until(
+                update, state, self.steps, self.source_end, self.condition
+            )
         _, _, h, e, _, _, _, spectra = state
         dft = tuple(
             m.read(s)
@@ -393,17 +545,19 @@ class _Yee:
         )
         spectra = spectra[: len(self.flux_planes)]
         flux = self.flux_from_spectra(spectra)
-        return Result(jnp.stack(e), jnp.stack(h), flux, spectra, dft)
+        return Result(jnp.stack(e), jnp.stack(h), flux, spectra, dft, steps, converged)
 
 
 class Plan:
     """A fixed grid, source schedule and monitor layout reusable across materials."""
 
-    def __init__(self, sim, steps, device, dtype):
+    def __init__(self, sim, steps, device, dtype, until_after_sources):
         inverse, tensors, profiles, sources = mp._get_yee_data(
             sim.fields, steps, dtype == np.float32
         )
-        solver = _Yee(sim, steps, dtype, tensors, profiles, sources)
+        solver = _Yee(
+            sim, steps, dtype, tensors, profiles, sources, until_after_sources
+        )
         self.steps = steps
         self.dt = sim.fields.dt
         self.shape = solver.shape
@@ -418,10 +572,17 @@ class Plan:
         return self._solve(jax.device_put(inverse_epsilon, self.inverse_epsilon.device))
 
 
-def prepare(sim, steps, *, device=None, dtype=np.float32):
+def prepare(sim, steps, *, device=None, dtype=np.float32, until_after_sources=None):
     """Initialize a fresh Meep simulation and freeze its configuration for JAX."""
     if type(steps) is not int or steps < 1:
         raise ValueError("steps must be a positive integer")
+    if until_after_sources is not None and not (
+        hasattr(until_after_sources, "_field_decay")
+        or hasattr(until_after_sources, "_dft_decay")
+    ):
+        raise NotImplementedError(
+            "Expected stop_when_fields_decayed or stop_when_dft_decayed"
+        )
     if mp.count_processors() != 1:
         raise NotImplementedError("JAX time stepping requires a single process")
     if sim.fields is not None:
@@ -470,4 +631,4 @@ def prepare(sim, steps, *, device=None, dtype=np.float32):
     # Keep native monitors usable for sim.run() if plan construction fails.
     # reset_meep() would discard the caller's monitor registrations.
     sim._evaluate_dft_objects()
-    return Plan(sim, steps, device, dtype)
+    return Plan(sim, steps, device, dtype, until_after_sources)

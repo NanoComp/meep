@@ -5889,6 +5889,7 @@ def stop_when_fields_decayed(
                 )
             return old_cur <= closure["max_abs"] * decay_by
 
+    _stop._field_decay = (dt, c, pt, decay_by, sampling_interval)
     return _stop
 
 
@@ -6018,6 +6019,7 @@ def stop_when_dft_decayed(tol=1e-11, minimum_run_time=0, maximum_run_time=None):
                 change / closure["maxchange"]
             ) <= tol and _sim.round_time() >= minimum_run_time
 
+    _stop._dft_decay = (tol, minimum_run_time, maximum_run_time)
     return _stop
 
 

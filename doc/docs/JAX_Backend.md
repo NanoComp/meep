@@ -1,7 +1,7 @@
 # JAX time stepping
 
 Use `meep.jax_backend` to run a fresh Cartesian simulation for a fixed number
-of steps. Meep initializes the geometry on the CPU. JAX compiles the field
+of steps or until the fields decay. Meep initializes the geometry on the CPU. JAX compiles the field
 updates, source injection, Fourier accumulation and flux integration.
 Ordinary `sim.run()` is unchanged.
 
@@ -78,7 +78,9 @@ sweep = jax.lax.map(objective, scales)
 print(value, slope, sweep)
 ```
 
-The gradient applies to diagonal inverse permittivity at Yee sites.
+Real symmetric anisotropic permittivity is supported. Meep supplies the full
+inverse tensor, including off-diagonal entries. Sweeps and gradients apply
+only to the diagonal inverse permittivity at Yee sites.
 Reverse mode saves intermediate states and recomputes blocks of steps, so
 it needs more memory than a forward solve.
 Prepare a new plan if geometry smoothing, off-diagonal terms, source
@@ -86,6 +88,34 @@ profiles or boundaries change. The sweep reuses the plan and returns one
 flux value per scale. `jax.lax.map` runs one design at a time. To trade
 memory for parallelism, pass `batch_size=2` or use `jax.vmap(objective)(scales)`
 to evaluate all designs together.
+
+## Stop after the sources turn off
+
+With `until_after_sources`, `steps` is an upper bound from time zero. Pass
+one of Meep's two decay conditions when preparing a fresh simulation.
+
+```python
+sim.reset_meep()
+sim.add_flux(0.85, 0.2, 3, plane)
+stop = mp.stop_when_dft_decayed(tol=1e-5)
+plan = jax_backend.prepare(sim, steps=10000, until_after_sources=stop)
+result = plan.run()
+print(result.steps, result.converged)
+```
+
+For a single interior field component, use e.g.
+`mp.stop_when_fields_decayed(3, mp.Ez, mp.Vector3(1, 0), 1e-5)` instead.
+Checks run on the device. A step or time limit reached before decay gives
+`converged=False`. Fixed-length runs return `converged=None`.
+DFT decay compares successive norms of the Fourier fields. Choose a tolerance
+above the precision of the reduction. Meep's default of `1e-11` requires
+`JAX_ENABLE_X64=1`. For tight tolerances use double-precision fields too.
+
+Gradients use the steps executed and treat the stopping step as fixed.
+The upper bound still sets the size of source tables and affects checkpoint
+memory. Use fixed lengths when comparing derivatives near a change in stop time.
+
+## Supported simulations
 
 Start from zero fields and keep materials fixed during each run. Use real,
 linear, lossless, nondispersive 2D or 3D dielectrics with unit permeability,
@@ -95,7 +125,7 @@ DFT field and mode monitors require
 `yee_grid=False`. Leave `persist=False` for DFT fields. Mode monitors
 return flux only. JAX cannot resume a checkpoint or a simulation that
 has already stepped. Use native Meep for symmetry reduction,
-complex fields, mode decomposition, near-to-far transforms or adaptive stops.
+complex fields, mode decomposition, near-to-far transforms or arbitrary Python callbacks.
 
 The serial `make -C python check-adjoint` job compares fields, flux and
 gradients against Meep. To run only the backend tests after building,
