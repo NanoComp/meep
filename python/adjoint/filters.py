@@ -483,7 +483,7 @@ def heaviside_erosion(x, radius, beta, Lx, Ly, resolution, periodic_axes=None):
     """
 
     x_hat = cylindrical_filter(x, radius, Lx, Ly, resolution, periodic_axes).flatten()
-    return npa.exp(-beta * (1 - x_hat)) + npa.exp(-beta) * (1 - x_hat)
+    return npa.exp(-beta * (1 - x_hat)) - npa.exp(-beta) * (1 - x_hat)
 
 
 def heaviside_dilation(x, radius, beta, Lx, Ly, resolution, periodic_axes=None):
@@ -877,7 +877,7 @@ Length scale operations
 
 def get_threshold_wang(delta, sigma):
     """Calculates the threshold point according to the gaussian filter radius (`sigma`) and
-    the perturbation parameter (`sigma`) needed to ensure the proper length
+    the perturbation parameter (`delta`) needed to ensure the proper length
     scale and morphological transformation according to Wang et. al. [2].
 
     Parameters
@@ -900,7 +900,7 @@ def get_threshold_wang(delta, sigma):
     topology-optimized metasurfaces. Optical Materials Express, 9(2), 469-482.
     """
 
-    return 0.5 - special.erf(delta / sigma)
+    return 0.5 - 0.5 * special.erf(delta / sigma)
 
 
 def get_eta_from_conic(b, R):
