@@ -107,7 +107,9 @@ core = mp.Medium(
 Check that the material fit covers the wavelengths of interest. For example,
 at 1.55 μm use `meep.materials.Si3N4_NIR` for stoichiometric silicon nitride.
 The `Si3N4` fit ends at 0.83 μm. A high resonance frequency may require
-a smaller `Courant` for stability.
+a smaller `Courant` for stability. For thin films, refine the grid until
+the reflected and transmitted powers converge.
+
 Each pole stores two polarization grids per active electric component.
 In a sweep, `inverse_epsilon` changes only the instantaneous response
 (`epsilon` above). Prepare a new plan to change pole frequencies, damping,

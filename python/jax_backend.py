@@ -37,9 +37,8 @@ class _Pole(NamedTuple):
     sigma: np.ndarray
     couplings: dict
     drive: float
-    current: float
-    previous: float
-    scale: float
+    retention: float
+    drude: bool
 
 
 def _rows(tensor):
@@ -421,10 +420,9 @@ class _Yee:
                             i,
                             row.pop(i),
                             row,
-                            dtype(drive),
-                            dtype(2 if drude else 2 - drive),
-                            dtype(1 - damping),
-                            dtype(1 / (1 + damping)),
+                            dtype(drive / (1 + damping)),
+                            dtype((1 - damping) / (1 + damping)),
+                            bool(drude),
                         )
                     )
         self.profiles = {}
@@ -545,14 +543,16 @@ class _Yee:
         e = self.constitutive(wn, w, e, False)
         # Like update_pols.cpp, drive each pole with W before longitudinal PML.
         pn = []
-        for pole, (p, previous) in zip(self.poles, polarization):
+        for pole, (p, delta) in zip(self.poles, polarization):
             drive = self.electric_response(wn, pole.axis, pole.sigma, pole.couplings)
             if pole.couplings:
                 drive = jnp.where(pole.sigma != 0, drive, 0)
-            new = pole.scale * (
-                pole.current * p - pole.previous * previous + pole.drive * drive
+            # Carry P[n] - P[n-1] to avoid cancellation in the second difference
+            # at small time steps. Drude poles have no restoring force.
+            delta = pole.retention * delta + pole.drive * (
+                drive if pole.drude else drive - p
             )
-            pn.append((new, p))
+            pn.append((p + delta, delta))
         spectra = tuple(
             m.accumulate(s, e, h, t) for m, s in zip(self.monitors, spectra)
         )
