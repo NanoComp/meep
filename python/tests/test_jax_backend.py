@@ -206,7 +206,7 @@ class TestJax(unittest.TestCase):
         limit = 2000
         for stop in (
             mp.stop_when_fields_decayed(
-                3, mp.Hy, mp.Vector3(0.77, 0.134), 1e-3, sampling_interval=3
+                3, mp.Hy, mp.Vector3(0.77, 0.134), 1e-4, sampling_interval=2
             ),
             mp.stop_when_dft_decayed(tol=1e-3),
         ):
@@ -233,13 +233,13 @@ class TestJax(unittest.TestCase):
                 )
 
     def test_decay_limit(self):
-        for maximum, expected in [(None, 300), (10, 241)]:
+        for maximum, expected in [(None, 400), (20, 481)]:
             sim, _ = cavity()
             self.addCleanup(sim.reset_meep)
             stop = mp.stop_when_dft_decayed(
-                tol=1e-3, minimum_run_time=10, maximum_run_time=maximum
+                tol=1e-3, minimum_run_time=19, maximum_run_time=maximum
             )
-            steps = 300 if maximum is None else None
+            steps = 400 if maximum is None else None
             result = backend.prepare(sim, steps, until_after_sources=stop).run()
             self.assertFalse(result.converged)
             self.assertEqual(int(result.steps), expected)
@@ -500,17 +500,24 @@ class TestJax(unittest.TestCase):
 
         def native(epsilon):
             sim, monitor = block(epsilon)
-            sim.run(until=lambda s: s.timestep() >= 251)
+            sim.run(until=lambda s: s.timestep() >= steps)
             return mp.get_fluxes(monitor)[1]
 
-        plan = backend.prepare(block(2.0)[0], 251)
+        stop = mp.stop_when_dft_decayed(tol=1e-3) if poles else None
+        plan = backend.prepare(
+            block(2.0)[0], 1000 if poles else 251, until_after_sources=stop
+        )
 
         def objective(epsilon):
             inv = plan.inverse_epsilon.at[2, 26:34, 20:28].set(1 / epsilon)
-            return plan.run(inv).flux[0][1]
+            result = plan.run(inv)
+            return result.flux[0][1], result.steps
 
         epsilon, h = 2.1, 0.01
-        value, gradient = jax.value_and_grad(objective)(epsilon)
+        (value, steps), gradient = jax.value_and_grad(objective, has_aux=True)(epsilon)
+        steps = int(steps)
+        if poles:
+            self.assertLess(steps, plan.steps)
         np.testing.assert_allclose(value, native(epsilon), rtol=3e-4)
         slope = (native(epsilon + h) - native(epsilon - h)) / (2 * h)
         self.assertGreater(abs(slope), 1e-6)
