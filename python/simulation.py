@@ -1351,7 +1351,9 @@ class Simulation:
           the coordinate system used in Meep (for example, to put the origin at the
           corner).  Passing `geometry_center=c` is equivalent to adding the `c` vector to
           the coordinates of every other object in the simulation, i.e. `c` becomes the
-          new origin that other objects are defined with respect to.
+          new origin that other objects are defined with respect to. The cell itself
+          must lie on the grid, so it is shifted by `c` rounded to the nearest multiple
+          of the grid spacing `1/resolution`.
 
         + **`sources` [ list of `Source` class ]** — Specifies the current sources to be
           present in the simulation. Defaults to none (empty list).
