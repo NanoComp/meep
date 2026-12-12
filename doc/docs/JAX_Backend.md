@@ -1,8 +1,9 @@
 # JAX time stepping
 
-Use `meep.jax_backend` to run a fresh Cartesian simulation for a fixed number
-of steps or until the fields decay. Meep initializes the geometry on the CPU. JAX compiles the field
-updates, source injection, Fourier accumulation and flux integration.
+Use `meep.jax_backend` to run a fresh Cartesian simulation for a fixed duration
+or until a decay condition is met. Meep initializes the geometry on the CPU.
+JAX compiles field updates, source injection, Fourier accumulation and
+flux integration.
 Ordinary `sim.run()` is unchanged.
 
 Rebuild the serial Python interface from this branch. Its extension copies
@@ -34,12 +35,14 @@ print(result.electric.device, result.flux[0])
 ```
 
 To select an NVIDIA GPU, pass `device=jax.devices("gpu")[0]` to `prepare`.
-On an Apple M3, single-precision nondispersive simulations and gradients were tested
-with `jax==0.12.1` and `jax-graft==0.0.5`. Set `JAX_PLATFORMS=mtl` and
+On an Apple M3, single-precision simulations and gradients were tested with
+`jax==0.12.1` and the experimental `jax-graft==0.0.5` plugin. Set `JAX_PLATFORMS=mtl` and
 `JAX_ENABLE_X64=0` before starting Python and pass `device=jax.devices("mtl")[0]`.
 
 The first call includes compilation. Each call starts from zero fields. The native
-simulation stays at step zero and can still run as a reference. If JAX
+simulation stays at step zero and can still run as a reference. Read JAX
+measurements from `result.flux` and `result.dft`. Functions such as
+`mp.get_fluxes` read the native simulation's monitors. If JAX
 rejects a material after initialization, the native grid and monitors
 remain available for `sim.run()`. Call
 `sim.reset_meep()` after preparation to release the native grid if you only
@@ -104,8 +107,9 @@ core = mp.Medium(
 )
 ```
 
-Check that the material fit covers the wavelengths of interest. For example,
-at 1.55 μm use `meep.materials.Si3N4_NIR` for stoichiometric silicon nitride.
+`prepare` issues Meep's usual warnings when a source or monitor extends
+beyond the material's frequency range. For example, at 1.55 μm use
+`meep.materials.Si3N4_NIR` for stoichiometric silicon nitride.
 The `Si3N4` fit ends at 0.83 μm. A high resonance frequency may require
 a smaller `Courant` for stability. For thin films, refine the grid until
 the reflected and transmitted powers converge.
@@ -115,28 +119,38 @@ In a sweep, `inverse_epsilon` changes only the instantaneous response
 (`epsilon` above). Prepare a new plan to change pole frequencies, damping,
 strengths or the region occupied by a dispersive material.
 
-## Stop after the sources turn off
+## When to stop
 
-With `until_after_sources`, `steps` is an upper bound from time zero. Pass
-one of Meep's two decay conditions when preparing a fresh simulation.
+As in `sim.run`, `until=50` runs for 50 Meep time units and
+`until_after_sources=50` runs for another 50 after the last source ends.
+For an exact number of updates, use `steps`. To stop early, pass a decay
+condition and an upper bound. Here the run stops when all three power
+measurements stabilize or 100 time units after the pulse ends, whichever
+comes first.
 
 ```python
 sim.reset_meep()
 sim.geometry[0].material = core
-sim.add_flux(0.85, 0.2, 3, plane)
-stop = mp.stop_when_dft_decayed(tol=1e-5)
-plan = jax_backend.prepare(sim, steps=10000, until_after_sources=stop)
+monitor = sim.add_flux(0.85, 0.2, 3, plane)
+stop = mp.stop_when_flux_decayed(monitor, tol=1e-3)
+plan = jax_backend.prepare(sim, until_after_sources=[stop, 100])
 result = plan.run()
 print(result.steps, result.converged)
 ```
 
-For a single interior field component, use e.g.
-`mp.stop_when_fields_decayed(3, mp.Ez, mp.Vector3(1, 0), 1e-5)` instead.
-Checks run on the device. A step or time limit reached before decay gives
+Use `mp.stop_when_fields_decayed(3, mp.Ez, mp.Vector3(1, 0), 1e-5)`
+for a single interior field component or `mp.stop_when_dft_decayed(tol=1e-5)`
+for the norm of all Fourier fields. Flux decay checks every frequency of
+one monitor. For the default DFT or flux tolerance of `1e-11`, use double
+precision. Set `minimum_run_time` on a flux or DFT condition if a
+signal may arrive late.
+
+Checks run on the device. A list stops on the first satisfied condition.
+Supply a numeric time limit as above, a `steps` cap from time zero, or a
+finite `maximum_run_time` on a DFT or flux condition. The latter uses
+absolute simulation time, even with `until_after_sources`, which gates
+the check until the last source ends. A limit reached before decay gives
 `converged=False`. Fixed-length runs return `converged=None`.
-DFT decay compares successive norms of the Fourier fields. Choose a tolerance
-above the precision of the reduction. Meep's default of `1e-11` requires
-`JAX_ENABLE_X64=1`. For tight tolerances use double-precision fields too.
 
 Gradients use the steps executed and treat the stopping step as fixed.
 The upper bound still sets the size of source tables and affects checkpoint
@@ -146,7 +160,8 @@ memory. Use fixed lengths when comparing derivatives near a change in stop time.
 
 Start from zero fields and keep materials fixed during each run. Use real
 fields in 2D or 3D, linear media with unit permeability, ordinary current
-sources and interior monitors. Loss through pole damping is supported.
+sources and interior monitors. Real symmetric permittivity tensors and
+loss through pole damping are supported.
 Use native Meep for explicit conductivity, magnetic dispersion, stochastic
 or gyrotropic susceptibilities. Each axis supports a pair
 of PEC or zero-phase periodic boundaries. PML layers are supported.

@@ -6019,7 +6019,7 @@ def stop_when_dft_decayed(tol=1e-11, minimum_run_time=0, maximum_run_time=None):
                 change / closure["maxchange"]
             ) <= tol and _sim.round_time() >= minimum_run_time
 
-    _stop._dft_decay = (tol, minimum_run_time, maximum_run_time)
+    _stop._dft_decay = (None, tol, minimum_run_time, maximum_run_time)
     return _stop
 
 
@@ -6095,6 +6095,7 @@ def stop_when_flux_decayed(flux, tol=1e-11, minimum_run_time=0, maximum_run_time
 
         return np.all(relative_change <= tol) and sim.round_time() >= minimum_run_time
 
+    _stop._dft_decay = (flux, tol, minimum_run_time, maximum_run_time)
     return _stop
 
 

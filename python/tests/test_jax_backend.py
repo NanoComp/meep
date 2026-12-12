@@ -180,6 +180,28 @@ class TestJax(unittest.TestCase):
         self.assertLess(errors[1], errors[0] / 3)
         self.assertLess(errors[1], 0.005)
 
+    def test_duration(self):
+        # At t = 5/24 Meep's rounded clock is just below the requested time.
+        for options in ({"until": 5 / 24}, {"until_after_sources": 0}):
+            sim, _ = cavity()
+            self.addCleanup(sim.reset_meep)
+            plan = backend.prepare(sim, **options)
+            sim.run(**options)
+            self.assertEqual(plan.steps, sim.timestep())
+
+    def test_flux_decay(self):
+        sim, monitors = cavity()
+        self.addCleanup(sim.reset_meep)
+        stop = mp.stop_when_flux_decayed(monitors[1], tol=0.03)
+        plan = backend.prepare(sim, until_after_sources=[stop, 30])
+        sim.run(until_after_sources=[stop, 30])
+        steps, flux = sim.timestep(), mp.get_fluxes(monitors[1])
+        sim.reset_meep()
+        result = plan.run()
+        self.assertTrue(result.converged)
+        self.assertEqual(int(result.steps), steps)
+        np.testing.assert_allclose(result.flux[1], flux, rtol=3e-4, atol=2e-8)
+
     def test_decay(self):
         limit = 2000
         for stop in (
@@ -217,7 +239,8 @@ class TestJax(unittest.TestCase):
             stop = mp.stop_when_dft_decayed(
                 tol=1e-3, minimum_run_time=10, maximum_run_time=maximum
             )
-            result = backend.prepare(sim, 300, until_after_sources=stop).run()
+            steps = 300 if maximum is None else None
+            result = backend.prepare(sim, steps, until_after_sources=stop).run()
             self.assertFalse(result.converged)
             self.assertEqual(int(result.steps), expected)
 
@@ -602,6 +625,13 @@ class TestJax(unittest.TestCase):
             backend.prepare(sim, 0)
         with self.assertRaisesRegex(NotImplementedError, "stop_when"):
             backend.prepare(sim, 100, until_after_sources=lambda s: True)
+        with self.assertRaisesRegex(ValueError, "only one"):
+            backend.prepare(sim, until=10, until_after_sources=10)
+        with self.assertRaisesRegex(ValueError, "maximum_run_time"):
+            backend.prepare(sim, until=mp.stop_when_dft_decayed(tol=1e-4))
+        _, monitors = cavity()
+        with self.assertRaisesRegex(ValueError, "another simulation"):
+            backend.prepare(sim, 100, until=mp.stop_when_flux_decayed(monitors[0]))
         sim.force_complex_fields = True
         with self.assertRaisesRegex(NotImplementedError, "real Cartesian"):
             backend.prepare(sim, 100)
