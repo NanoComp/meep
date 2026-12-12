@@ -1,4 +1,4 @@
-"""Optional JAX time stepping for real, lossless Cartesian Meep simulations."""
+"""Optional JAX time stepping for real Cartesian Meep simulations."""
 
 from collections.abc import Callable
 from functools import partial
@@ -30,6 +30,23 @@ class _Monitor(NamedTuple):
     accumulate: Callable
     read: Callable
     norm2: Callable
+
+
+class _Pole(NamedTuple):
+    axis: int
+    sigma: np.ndarray
+    couplings: dict
+    drive: float
+    current: float
+    previous: float
+    scale: float
+
+
+def _rows(tensor):
+    rows = [{}, {}, {}]
+    for (component, direction), values in tensor.items():
+        rows[mp.component_direction(component)][direction] = values
+    return rows
 
 
 def _component(c):
@@ -325,7 +342,7 @@ class _Yee:
     """Static grid and operators captured by JAX. Holds no live Meep driver."""
 
     def __init__(
-        self, sim, steps, dtype, tensors, profiles, sources, until_after_sources
+        self, sim, steps, dtype, tensors, profiles, sources, poles, until_after_sources
     ):
         f = sim.fields
         grid = f.gv
@@ -337,9 +354,7 @@ class _Yee:
             not self.invariant[a] and f.get_boundary(mp.Low, a) == mp.Metallic
             for a in range(3)
         )
-        self.couplings = [{}, {}, {}]
-        for (component, d), values in tensors.items():
-            self.couplings[mp.component_direction(component)][d] = values
+        self.couplings = _rows(tensors)
         complex_dtype = np.result_type(dtype, np.complex64)
         self.sources = []
         for component, indices, amps, wave in sources:
@@ -385,12 +400,33 @@ class _Yee:
         # In 2D, Hz couples only to Ex/Ey and Ez only to Hx/Hy, unless
         # the material tensor couples the out-of-plane polarization.
         polarizations = {(i == 2) != magnetic for magnetic, i, *_ in self.sources}
+        strengths = [(key, _rows(sigma)) for key, sigma in poles.items()]
         if grid.dim == mp.D3 or any(
-            (i == 2) != (j == 2) for i, row in enumerate(self.couplings) for j in row
+            (i == 2) != (j == 2)
+            for rows in [self.couplings, *(r for _, r in strengths)]
+            for i, row in enumerate(rows)
+            for j in row
         ):
             polarizations = {True, False}
 
         self.polarizations = polarizations
+        self.poles = []
+        for (_, frequency, gamma, drude), rows in strengths:
+            drive = (2 * np.pi * frequency * f.dt) ** 2
+            damping = np.pi * gamma * f.dt
+            for i, row in enumerate(rows):
+                if i in row and self.active(i, False):
+                    self.poles.append(
+                        _Pole(
+                            i,
+                            row.pop(i),
+                            row,
+                            dtype(drive),
+                            dtype(2 if drude else 2 - drive),
+                            dtype(1 - damping),
+                            dtype(1 / (1 + damping)),
+                        )
+                    )
         self.profiles = {}
         for axis, profile in profiles.items():
             shape = [1, 1, 1]
@@ -404,7 +440,7 @@ class _Yee:
                 self.profiles[axis, half] = (minus, plus, 1 / plus)
 
         # Reconstruct the previous diagonal response from D to save three grids.
-        self.store_w = bool(self.profiles and any(self.couplings))
+        self.store_w = bool(self.profiles and (any(self.couplings) or self.poles))
 
     def active(self, i, magnetic):
         return ((i == 2) != magnetic) in self.polarizations
@@ -475,35 +511,62 @@ class _Yee:
             for group in self.groups
         )
 
+    def electric_response(self, field, i, diagonal, row):
+        value = diagonal * field[i]
+        for j, coeff in row.items():
+            # Both chi1inv and sigma use Meep's staggered tensor product.
+            product = coeff * (field[j] + _shift(field[j], j, False, self.metal))
+            value = value + 0.25 * self.wall(
+                product + _shift(product, i, True, self.metal), i, False
+            )
+        return value
+
     def update(self, inverse, state, t):
         # B and D are flux densities. ub and ud hold split PML fields.
         # w is the old dielectric response before the longitudinal PML update.
-        b, d, h, e, ub, ud, w, spectra = state
+        b, d, h, e, ub, ud, w, polarization, spectra = state
         bn, ub = self.advance(b, ub, e, t, True)
         h = self.constitutive(bn, b, h, True)
         if self.profiles and not self.store_w:
             w = tuple(inverse[i] * d[i] for i in range(3))
         d, ud = self.advance(d, ud, h, t, False)
-        wn = []
-        for i, row in enumerate(self.couplings):
-            if not self.active(i, False):
-                wn.append(d[i])
-                continue
-            value = inverse[i] * d[i]
-            for j, coeff in row.items():
-                # Average D_j to the material site, multiply there, then
-                # average along i to E_i (update_eh.cpp).
-                product = coeff * (d[j] + _shift(d[j], j, False, self.metal))
-                value = value + 0.25 * self.wall(
-                    product + _shift(product, i, True, self.metal), i, False
-                )
-            wn.append(value)
-        wn = tuple(wn)
+        # Keep D for the curl update. Only the constitutive law uses D - sum(P).
+        free = list(d)
+        for pole, (p, _) in zip(self.poles, polarization):
+            free[pole.axis] = free[pole.axis] - p
+        wn = tuple(
+            (
+                self.electric_response(free, i, inverse[i], row)
+                if self.active(i, False)
+                else d[i]
+            )
+            for i, row in enumerate(self.couplings)
+        )
         e = self.constitutive(wn, w, e, False)
+        # Like update_pols.cpp, drive each pole with W before longitudinal PML.
+        pn = []
+        for pole, (p, previous) in zip(self.poles, polarization):
+            drive = self.electric_response(wn, pole.axis, pole.sigma, pole.couplings)
+            if pole.couplings:
+                drive = jnp.where(pole.sigma != 0, drive, 0)
+            new = pole.scale * (
+                pole.current * p - pole.previous * previous + pole.drive * drive
+            )
+            pn.append((new, p))
         spectra = tuple(
             m.accumulate(s, e, h, t) for m, s in zip(self.monitors, spectra)
         )
-        return (bn, d, h, e, ub, ud, wn if self.store_w else (), spectra), None
+        return (
+            bn,
+            d,
+            h,
+            e,
+            ub,
+            ud,
+            wn if self.store_w else (),
+            tuple(pn),
+            spectra,
+        ), None
 
     def solve(self, inverse):
         if inverse.shape != (3, *self.shape):
@@ -528,6 +591,7 @@ class _Yee:
             aux,
             aux,
             zero if self.store_w else (),
+            ((zero[0], zero[0]),) * len(self.poles),
             initial,
         )
         update = partial(self.update, inverse)
@@ -538,7 +602,7 @@ class _Yee:
             state, steps, converged = _scan_until(
                 update, state, self.steps, self.source_end, self.condition
             )
-        _, _, h, e, _, _, _, spectra = state
+        _, _, h, e, _, _, _, _, spectra = state
         dft = tuple(
             m.read(s)
             for m, s in zip(self.field_regions, spectra[len(self.flux_planes) :])
@@ -552,11 +616,11 @@ class Plan:
     """A fixed grid, source schedule and monitor layout reusable across materials."""
 
     def __init__(self, sim, steps, device, dtype, until_after_sources):
-        inverse, tensors, profiles, sources = mp._get_yee_data(
+        inverse, tensors, profiles, sources, poles = mp._get_yee_data(
             sim.fields, steps, dtype == np.float32
         )
         solver = _Yee(
-            sim, steps, dtype, tensors, profiles, sources, until_after_sources
+            sim, steps, dtype, tensors, profiles, sources, poles, until_after_sources
         )
         self.steps = steps
         self.dt = sim.fields.dt

@@ -96,6 +96,81 @@ class TestJax(unittest.TestCase):
         ]
         self.compare(sim, monitors, 301)
 
+    def test_dispersive_waveguide(self):
+        # Both poles cross chunk boundaries and extend into the PML.
+        sim, monitors = cavity(mp.Hz)
+        sim.num_chunks = 4
+        core = mp.Medium(
+            epsilon=2,
+            E_susceptibilities=[
+                mp.LorentzianSusceptibility(
+                    frequency=1.3,
+                    gamma=0.08,
+                    sigma_diag=mp.Vector3(0.8, 0.6, 0.4),
+                    sigma_offdiag=mp.Vector3(0.05, 0.03, 0.02),
+                ),
+                mp.DrudeSusceptibility(frequency=0.3, gamma=0.08, sigma=0.75),
+            ],
+        )
+        sim.geometry = [mp.Block(size=mp.Vector3(mp.inf, 0.5, mp.inf), material=core)]
+        self.compare(sim, monitors, 301)
+
+    def test_dispersive_slab(self):
+        frequencies = [0.62, 0.7, 0.78]
+        medium = mp.Medium(
+            epsilon=1.7,
+            E_susceptibilities=[
+                mp.LorentzianSusceptibility(frequency=1.25, gamma=0.09, sigma=1.1),
+                mp.DrudeSusceptibility(frequency=0.35, gamma=0.08, sigma=0.8),
+            ],
+        )
+
+        def field(res, material):
+            sim = mp.Simulation(
+                cell_size=mp.Vector3(6, 1),
+                resolution=res,
+                k_point=mp.Vector3(),
+                boundary_layers=[mp.PML(0.75, direction=mp.X)],
+                geometry=[
+                    mp.Block(
+                        size=mp.Vector3(0.5, mp.inf),
+                        center=mp.Vector3(0.5 / res),
+                        material=material,
+                    )
+                ],
+                sources=[
+                    mp.Source(
+                        mp.GaussianSource(0.7, fwidth=0.45, cutoff=4),
+                        mp.Ez,
+                        center=mp.Vector3(-1.5),
+                        size=mp.Vector3(0, 1),
+                    )
+                ],
+            )
+            sim.add_dft_fields(
+                [mp.Ez],
+                frequencies,
+                center=mp.Vector3(1.5),
+                size=mp.Vector3(),
+                decimation_factor=1,
+            )
+            plan = backend.prepare(sim, 120 * res)
+            sim.reset_meep()
+            return np.asarray(plan.run().dft[0]).ravel()
+
+        # Complex slab transmission relative to propagation through air.
+        n = np.sqrt([medium.epsilon(f)[2, 2] for f in frequencies])
+        phase = np.pi * np.array(frequencies)
+        exact = np.exp(-1j * phase) / (
+            np.cos(n * phase) - 0.5j * (n + 1 / n) * np.sin(n * phase)
+        )
+        errors = []
+        for res in (24, 48):
+            ratio = field(res, medium) / field(res, mp.air)
+            errors.append(np.linalg.norm(ratio - exact) / np.linalg.norm(exact))
+        self.assertLess(errors[1], errors[0] / 3)
+        self.assertLess(errors[1], 0.005)
+
     def test_decay(self):
         limit = 2000
         for stop in (
@@ -226,25 +301,33 @@ class TestJax(unittest.TestCase):
         self.assertLess(errors[-1], 0.008)
 
     def test_strip_3d(self):
+        self.check_strip_3d(mp.Medium(index=2), courant=0.5)
+
+    def test_dispersive_strip_3d(self):
+        from meep.materials import Si
+
+        # Resolve the fastest of the three silicon resonances.
+        self.check_strip_3d(Si, courant=0.2)
+
+    def check_strip_3d(self, core, courant):
         sim = mp.Simulation(
             cell_size=mp.Vector3(4, 3, 2.5),
             resolution=10,
-            geometry=[
-                mp.Block(size=mp.Vector3(mp.inf, 0.7, 0.4), material=mp.Medium(index=2))
-            ],
+            Courant=courant,
+            geometry=[mp.Block(size=mp.Vector3(mp.inf, 0.7, 0.4), material=core)],
             boundary_layers=[mp.PML(0.5)],
             sources=[
                 mp.Source(
-                    mp.GaussianSource(0.7, fwidth=0.5, cutoff=2),
+                    mp.GaussianSource(0.65, fwidth=0.16, cutoff=2),
                     component=mp.Ey,
                     center=mp.Vector3(-1),
                 )
             ],
         )
         flux = sim.add_flux(
-            0.7, 0.2, 3, mp.FluxRegion(center=mp.Vector3(1), size=mp.Vector3(0, 1, 1))
+            0.65, 0.08, 3, mp.FluxRegion(center=mp.Vector3(1), size=mp.Vector3(0, 1, 1))
         )
-        self.compare(sim, [flux], 257)
+        self.compare(sim, [flux], round(28 * sim.resolution / courant))
 
     def test_material_sweep(self):
         sim, _ = cavity()
@@ -360,6 +443,14 @@ class TestJax(unittest.TestCase):
         self.compare(sim, monitors, 370)
 
     def test_gradient_against_native_meep(self):
+        self.check_gradient([])
+
+    def test_dispersive_gradient(self):
+        self.check_gradient(
+            [mp.LorentzianSusceptibility(frequency=1.4, gamma=0.05, sigma=0.6)]
+        )
+
+    def check_gradient(self, poles):
         # Place the block faces halfway between Ez samples so the native
         # geometry covers exactly the same 8 x 8 patch as the JAX update.
         def block(epsilon):
@@ -369,7 +460,7 @@ class TestJax(unittest.TestCase):
                 mp.Block(
                     center=mp.Vector3(-dx / 2, -dx / 2),
                     size=mp.Vector3(8 * dx, 8 * dx),
-                    material=mp.Medium(epsilon=epsilon),
+                    material=mp.Medium(epsilon=epsilon, E_susceptibilities=poles),
                 )
             ]
             self.addCleanup(sim.reset_meep)
@@ -395,11 +486,15 @@ class TestJax(unittest.TestCase):
 
     def test_unsupported_physics_and_fallback(self):
         pole = mp.LorentzianSusceptibility(frequency=1.5, gamma=0.1, sigma=1)
+        noise = mp.NoisyDrudeSusceptibility(
+            frequency=0.3, gamma=0.1, sigma=1, noise_amp=1e-8
+        )
         cases = [
-            (mp.Medium(D_conductivity=0.3), "lossless"),
+            (mp.Medium(D_conductivity=0.3), "conductivity"),
             (mp.Medium(mu=1.5), "unit permeability"),
             (mp.Medium(chi3=0.1), "linear"),
-            (mp.Medium(E_susceptibilities=[pole]), "nondispersive"),
+            (mp.Medium(H_susceptibilities=[pole]), "unit permeability"),
+            (mp.Medium(E_susceptibilities=[noise]), "deterministic"),
         ]
         for material, reason in cases:
             with self.subTest(reason=reason):

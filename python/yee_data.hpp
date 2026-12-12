@@ -2,7 +2,17 @@
 // The caller holds the GIL. No references to native chunk storage escape.
 #include <algorithm>
 #include <memory>
+#include <typeinfo>
 #include "meep_internals.hpp"
+
+// A susceptibility copy contains the pole parameters and ID but no sigma arrays.
+// The ID distinguishes separate poles and is shared by their chunk-local copies.
+struct yee_pole : meep::lorentzian_susceptibility {
+  explicit yee_pole(const meep::lorentzian_susceptibility &s) : lorentzian_susceptibility(s) {}
+  PyObject *key() const {
+    return Py_BuildValue("(iddi)", get_id(), omega_0, gamma, int(no_omega_0_denominator));
+  }
+};
 
 template <typename T> static PyObject *copy_yee_data(meep::fields *f, int steps) {
   using namespace meep;
@@ -27,9 +37,9 @@ template <typename T> static PyObject *copy_yee_data(meep::fields *f, int steps)
                           "JAX requires matching PEC or periodic boundaries on each axis");
   }
 
-  owner tensors(PyDict_New(), Py_DecRef), profiles(PyDict_New(), Py_DecRef),
-      sources(PyList_New(0), Py_DecRef);
-  if (!tensors || !profiles || !sources) return nullptr;
+  owner tensors(PyDict_New(), Py_DecRef), poles(PyDict_New(), Py_DecRef),
+      profiles(PyDict_New(), Py_DecRef), sources(PyList_New(0), Py_DecRef);
+  if (!tensors || !poles || !profiles || !sources) return nullptr;
   const ivec origin = f->gv.little_corner();
   const npy_intp shape[] = {f->gv.nx(), f->gv.ny(), std::max(1, f->gv.nz())};
   // Fill the final (3, nx, ny, nz) array directly, including vacuum chunks.
@@ -51,27 +61,27 @@ template <typename T> static PyObject *copy_yee_data(meep::fields *f, int steps)
   for (int i = 0; i < f->num_chunks; ++i) {
     const fields_chunk &fc = *f->chunks[i];
     const structure_chunk &s = *fc.s;
-    if (s.chiP[E_stuff] || s.chiP[H_stuff] || s.has_nonlinearities())
-      return PyErr_Format(PyExc_NotImplementedError, "Expected linear nondispersive media");
+    if (s.chiP[H_stuff] || s.has_nonlinearities())
+      return PyErr_Format(PyExc_NotImplementedError,
+                          "Expected linear media with unit permeability");
     FOR_COMPONENTS(c) {
       const auto *field = fc.f[c][0];
       if (field && std::any_of(field, field + fc.gv.ntot(), [](realnum x) { return x != 0; }))
         return PyErr_Format(PyExc_NotImplementedError, "JAX requires zero initial fields");
     }
-    FOR_COMPONENTS(c) FOR_DIRECTIONS(d) {
-      if (s.conductivity[c][d] || (is_magnetic(c) && s.has_chi1inv(c, d)))
-        return PyErr_Format(PyExc_NotImplementedError,
-                            "Expected lossless media with unit permeability");
-      if (!is_electric(c) || !s.has_chi1inv(c, d)) continue;
-      if (d > Z) return PyErr_Format(PyExc_ValueError, "Expected Cartesian permittivity");
+    auto copy_row = [&](PyObject *maps, component c, direction d, const realnum *values) {
+      if (d > Z) {
+        PyErr_SetString(PyExc_ValueError, "Expected Cartesian permittivity");
+        return false;
+      }
       T *out = diagonal + d * cells;
-      if (component_direction(c) != d) {
+      if (maps != tensors.get() || component_direction(c) != d) {
         owner key(Py_BuildValue("(ii)", c, d), Py_DecRef);
-        if (!key) return nullptr;
-        PyObject *array = PyDict_GetItem(tensors.get(), key.get());
+        if (!key) return false;
+        PyObject *array = PyDict_GetItem(maps, key.get());
         if (!array) {
           owner a(PyArray_ZEROS(3, shape, dtype, 0), Py_DecRef);
-          if (!a || PyDict_SetItem(tensors.get(), key.get(), a.get()) < 0) return nullptr;
+          if (!a || PyDict_SetItem(maps, key.get(), a.get()) < 0) return false;
           array = a.get();
         }
         out = static_cast<T *>(PyArray_DATA((PyArrayObject *)array));
@@ -79,9 +89,35 @@ template <typename T> static PyObject *copy_yee_data(meep::fields *f, int steps)
       LOOP_OVER_VOL_OWNED(fc.gv, c, j) {
         IVEC_LOOP_ILOC(fc.gv, p);
         const auto k = index(p);
-        if (k < 0 || k >= cells)
-          return PyErr_Format(PyExc_ValueError, "Chunk outside the Cartesian grid");
-        out[k] = s.chi1inv[c][d][j];
+        if (k < 0 || k >= cells) {
+          PyErr_SetString(PyExc_ValueError, "Chunk outside the Cartesian grid");
+          return false;
+        }
+        out[k] = values[j];
+      }
+      return true;
+    };
+    FOR_COMPONENTS(c) FOR_DIRECTIONS(d) {
+      if (s.conductivity[c][d] || (is_magnetic(c) && s.has_chi1inv(c, d)))
+        return PyErr_Format(PyExc_NotImplementedError,
+                            "Expected zero conductivity and unit permeability");
+      if (is_electric(c) && s.has_chi1inv(c, d) && !copy_row(tensors.get(), c, d, s.chi1inv[c][d]))
+        return nullptr;
+    }
+    for (auto *p = s.chiP[E_stuff]; p; p = p->next) {
+      if (typeid(*p) != typeid(lorentzian_susceptibility))
+        return PyErr_Format(PyExc_NotImplementedError,
+                            "Only deterministic electric Lorentz and Drude poles are supported");
+      owner key(yee_pole(static_cast<const lorentzian_susceptibility &>(*p)).key(), Py_DecRef);
+      if (!key) return nullptr;
+      PyObject *sigma = PyDict_GetItem(poles.get(), key.get());
+      if (!sigma) {
+        owner rows(PyDict_New(), Py_DecRef);
+        if (!rows || PyDict_SetItem(poles.get(), key.get(), rows.get()) < 0) return nullptr;
+        sigma = rows.get();
+      }
+      FOR_ELECTRIC_COMPONENTS(c) FOR_DIRECTIONS(d) {
+        if (p->sigma[c][d] && !copy_row(sigma, c, d, p->sigma[c][d])) return nullptr;
       }
     }
 
@@ -132,7 +168,8 @@ template <typename T> static PyObject *copy_yee_data(meep::fields *f, int steps)
       }
     }
   }
-  return Py_BuildValue("(OOOO)", inverse.get(), tensors.get(), profiles.get(), sources.get());
+  return Py_BuildValue("(OOOOO)", inverse.get(), tensors.get(), profiles.get(), sources.get(),
+                       poles.get());
 }
 
 static PyObject *_get_yee_data(meep::fields *f, int steps, bool single) {

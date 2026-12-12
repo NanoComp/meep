@@ -34,7 +34,7 @@ print(result.electric.device, result.flux[0])
 ```
 
 To select an NVIDIA GPU, pass `device=jax.devices("gpu")[0]` to `prepare`.
-On an Apple M3, single-precision simulations and gradients were tested
+On an Apple M3, single-precision nondispersive simulations and gradients were tested
 with `jax==0.12.1` and `jax-graft==0.0.5`. Set `JAX_PLATFORMS=mtl` and
 `JAX_ENABLE_X64=0` before starting Python and pass `device=jax.devices("mtl")[0]`.
 
@@ -89,6 +89,30 @@ flux value per scale. `jax.lax.map` runs one design at a time. To trade
 memory for parallelism, pass `batch_size=2` or use `jax.vmap(objective)(scales)`
 to evaluate all designs together.
 
+## Dispersive materials
+
+Use Meep's electric Lorentz and Drude susceptibilities, including multiple
+resonances and real symmetric strength tensors. For example, define a
+medium with one damped resonance for the next run.
+
+```python
+core = mp.Medium(
+    epsilon=2.0,
+    E_susceptibilities=[
+        mp.LorentzianSusceptibility(frequency=1.4, gamma=0.05, sigma=0.6)
+    ],
+)
+```
+
+Check that the material fit covers the wavelengths of interest. For example,
+at 1.55 μm use `meep.materials.Si3N4_NIR` for stoichiometric silicon nitride.
+The `Si3N4` fit ends at 0.83 μm. A high resonance frequency may require
+a smaller `Courant` for stability.
+Each pole stores two polarization grids per active electric component.
+In a sweep, `inverse_epsilon` changes only the instantaneous response
+(`epsilon` above). Prepare a new plan to change pole frequencies, damping,
+strengths or the region occupied by a dispersive material.
+
 ## Stop after the sources turn off
 
 With `until_after_sources`, `steps` is an upper bound from time zero. Pass
@@ -96,6 +120,7 @@ one of Meep's two decay conditions when preparing a fresh simulation.
 
 ```python
 sim.reset_meep()
+sim.geometry[0].material = core
 sim.add_flux(0.85, 0.2, 3, plane)
 stop = mp.stop_when_dft_decayed(tol=1e-5)
 plan = jax_backend.prepare(sim, steps=10000, until_after_sources=stop)
@@ -117,9 +142,11 @@ memory. Use fixed lengths when comparing derivatives near a change in stop time.
 
 ## Supported simulations
 
-Start from zero fields and keep materials fixed during each run. Use real,
-linear, lossless, nondispersive 2D or 3D dielectrics with unit permeability,
-ordinary current sources and interior monitors. Each axis supports a pair
+Start from zero fields and keep materials fixed during each run. Use real
+fields in 2D or 3D, linear media with unit permeability, ordinary current
+sources and interior monitors. Loss through pole damping is supported.
+Use native Meep for explicit conductivity, magnetic dispersion, stochastic
+or gyrotropic susceptibilities. Each axis supports a pair
 of PEC or zero-phase periodic boundaries. PML layers are supported.
 DFT field and mode monitors require
 `yee_grid=False`. Leave `persist=False` for DFT fields. Mode monitors
