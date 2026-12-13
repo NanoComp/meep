@@ -315,8 +315,11 @@ def _scan_until(update, state, steps, source_end, conditions):
         step = t + 1
         decayed = False
         histories = []
+        # The stop decision is discrete. Differentiating its DFT norm at
+        # zero before the pulse arrives can introduce NaNs in the adjoint.
+        observed = lax.stop_gradient(state)
         for check, old in zip(checks, history):
-            new, hit = check(state, step, old)
+            new, hit = check(observed, step, old)
             histories.append(new)
             decayed |= hit
         # Track the peak even while the sources are on.

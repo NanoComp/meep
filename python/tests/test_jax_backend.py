@@ -487,6 +487,8 @@ class TestJax(unittest.TestCase):
         # geometry covers exactly the same 8 x 8 patch as the JAX update.
         def block(epsilon):
             sim, monitors = cavity()
+            # Keep only the distant monitor so its first DFT norm is zero.
+            sim.dft_objects.remove(monitors[1])
             dx = 1 / sim.resolution
             sim.geometry = [
                 mp.Block(
