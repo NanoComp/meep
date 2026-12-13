@@ -8,7 +8,7 @@ Meep uses a [second-order accurate finite-difference scheme](https://en.wikipedi
 ![](images/subpixel_smoothing.png#center)
 
 
-However, subpixel smoothing has five limitations:
+However, subpixel smoothing has the following limitations:
 
 1. It only applies to frequency-independent, lossless dielectrics (i.e., silicon at $\lambda=1.55$ μm); dispersive materials are not supported. For materials with a complex-refractive index, the imaginary part is simply ignored. For materials with a frequency-dependent $\varepsilon$, only $\varepsilon_\infty$ (i.e., the infinite frequency or instantaneous response) is used. Anisotropic materials are supported.
 
@@ -19,6 +19,8 @@ However, subpixel smoothing has five limitations:
 4. The fields directly on the interface are still at best first-order accurate. The improved accuracy from smoothing is therefore obtained for fields evaluated off of the interface as in the [scattered Poynting flux](Python_Tutorials/Basics.md#transmittance-spectrum-of-a-waveguide-bend) integrated over a surface away from the interface, for nonlocal properties such as [resonant frequencies](Python_Tutorials/Resonant_Modes_and_Transmission_in_a_Waveguide_Cavity.md#resonant-modes), and for overall integrals of fields and energies to which the interface contributes only $\mathcal{O}(\Delta x)$ of the integration domain.
 
 5. It is only valid when the `resolution` is fine enough such that the dielectric interfaces are locally flat within most of the voxels (i.e., the radius of curvature is much larger than the resolution Δx). At `resolution`s which are coarser than the geometric dimensions, the analytic theory breaks down and subpixel smoothing is no longer guaranteed to improve accuracy.
+
+6. At a voxel that intersects more than one dielectric interface, Meep can fall back to the material at the Yee point or smooth a single interface. This includes the rim of a hole etched through a slab: a voxel can intersect both the hole wall and the slab surface even when the air in the hole is the same material as the air outside. The hole wall away from the slab surface can still be smoothed. Check convergence of the observable of interest with increasing resolution for these geometries. See the [FAQ on touching objects](FAQ.md#why-are-there-artifacts-in-the-permittivity-grid-when-two-geometric-objects-are-touching).
 
 [TOC]
 
