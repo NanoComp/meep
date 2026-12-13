@@ -141,11 +141,12 @@ print(result.steps, result.converged)
 DFT decay uses all monitors together. Check individual frequencies against
 a longer run, especially for weak signals. To use Meep's default `tol=1e-11`,
 enable `JAX_ENABLE_X64=1` and pass `dtype=jnp.float64`. Set `minimum_run_time`
-if a signal may arrive late. For a single interior field component, use
+if a signal may arrive late. Choose an interior point and a component that
+receive a signal when checking field decay, for example
 `mp.stop_when_fields_decayed(3, mp.Ez, mp.Vector3(1, 0), 1e-5)`.
 
 JAX checks one decay condition on the device. Supply a time limit as above,
-a `steps` cap from time zero, or a finite `maximum_run_time` on a DFT condition.
+a `steps` cap from time zero, or a finite positive `maximum_run_time` on a DFT condition.
 The latter uses absolute simulation time even with `until_after_sources`,
 which prevents stopping before the last source ends. Reaching a limit before
 decay gives `converged=False`. Fixed-length runs return `converged=None`.

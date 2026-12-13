@@ -424,7 +424,7 @@ In general, calculating the computational cost of an arbitrary simulation is cha
 
 ### Can Meep be compiled to run on graphics processing units (GPUs)?
 
-No. Currently, Meep does not support GPUs via frameworks such as [CUDA](https://en.wikipedia.org/wiki/CUDA), [OpenCL](https://en.wikipedia.org/wiki/OpenCL), etc. There have been [reports of using GPUs to speed up FDTD](https://www.sciencedirect.com/science/article/pii/S0010465518303990), so this is a potential future area of development for Meep, but requires a substantial effort to port the core timestepping routines to a GPU architecture.
+The native solver used by `Simulation.run()` runs on the CPU. For supported 2D and 3D Cartesian simulations, the optional [JAX backend](JAX_Backend.md) can run time stepping and Fourier monitors on a GPU. Meep still initializes the simulation on the CPU.
 
 Usage: Other
 ------------
