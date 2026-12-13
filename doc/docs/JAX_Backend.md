@@ -124,33 +124,32 @@ strengths or the region occupied by a dispersive material.
 As in `sim.run`, `until=50` runs for 50 Meep time units and
 `until_after_sources=50` runs for another 50 after the last source ends.
 For an exact number of updates, use `steps`. To stop early, pass a decay
-condition and an upper bound. Here the run stops when all three power
-measurements stabilize or 100 time units after the pulse ends, whichever
+condition and an upper bound. Here the run stops when the norm of the Fourier
+fields stabilizes or 100 time units after the pulse ends, whichever
 comes first.
 
 ```python
 sim.reset_meep()
 sim.geometry[0].material = core
-monitor = sim.add_flux(0.85, 0.2, 3, plane)
-stop = mp.stop_when_flux_decayed(monitor, tol=1e-3)
+sim.add_flux(0.85, 0.2, 3, plane)
+stop = mp.stop_when_dft_decayed(tol=1e-5)
 plan = jax_backend.prepare(sim, until_after_sources=[stop, 100])
 result = plan.run()
 print(result.steps, result.converged)
 ```
 
-Use `mp.stop_when_fields_decayed(3, mp.Ez, mp.Vector3(1, 0), 1e-5)`
-for a single interior field component or `mp.stop_when_dft_decayed(tol=1e-5)`
-for the norm of all Fourier fields. Flux decay checks every frequency of
-one monitor. For single precision, start with `tol=1e-5` and check against a
-longer run. To use Meep's default `1e-11`, enable `JAX_ENABLE_X64=1` and
-pass `dtype=jnp.float64`. Set `minimum_run_time` if a signal may arrive late.
+DFT decay uses all monitors together. Check individual frequencies against
+a longer run, especially for weak signals. To use Meep's default `tol=1e-11`,
+enable `JAX_ENABLE_X64=1` and pass `dtype=jnp.float64`. Set `minimum_run_time`
+if a signal may arrive late. For a single interior field component, use
+`mp.stop_when_fields_decayed(3, mp.Ez, mp.Vector3(1, 0), 1e-5)`.
 
-Checks run on the device. A list stops on the first satisfied condition.
-Supply a numeric time limit as above, a `steps` cap from time zero, or a
-finite `maximum_run_time` on a DFT or flux condition. The latter uses
-absolute simulation time, even with `until_after_sources`, which gates
-the check until the last source ends. A limit reached before decay gives
-`converged=False`. Fixed-length runs return `converged=None`.
+JAX checks one decay condition on the device. Supply a time limit as above,
+a `steps` cap from time zero, or a finite `maximum_run_time` on a DFT condition.
+The latter uses absolute simulation time even with `until_after_sources`,
+which prevents stopping before the last source ends. Reaching a limit before
+decay gives `converged=False`. Fixed-length runs return `converged=None`.
+Use native `sim.run()` for flux decay or multiple decay conditions.
 
 Gradients treat the stopping step as fixed. Use fixed lengths when comparing
 derivatives near a change in stop time. Check gradients against a longer

@@ -189,21 +189,7 @@ class TestJax(unittest.TestCase):
             sim.run(**options)
             self.assertEqual(plan.steps, sim.timestep())
 
-    def test_flux_decay(self):
-        sim, monitors = cavity()
-        self.addCleanup(sim.reset_meep)
-        stop = mp.stop_when_flux_decayed(monitors[1], tol=0.03)
-        plan = backend.prepare(sim, until_after_sources=[stop, 30])
-        sim.run(until_after_sources=[stop, 30])
-        steps, flux = sim.timestep(), mp.get_fluxes(monitors[1])
-        sim.reset_meep()
-        result = plan.run()
-        self.assertTrue(result.converged)
-        self.assertEqual(int(result.steps), steps)
-        np.testing.assert_allclose(result.flux[1], flux, rtol=3e-4, atol=2e-8)
-
     def test_decay(self):
-        limit = 2000
         for stop in (
             mp.stop_when_fields_decayed(
                 3, mp.Hy, mp.Vector3(0.77, 0.134), 1e-4, sampling_interval=2
@@ -221,9 +207,9 @@ class TestJax(unittest.TestCase):
                 size=mp.Vector3(1, 1.5),
                 decimation_factor=2,
             )
-            plan = backend.prepare(sim, limit, until_after_sources=stop)
+            plan = backend.prepare(sim, until_after_sources=[stop, 80])
             result = plan.run()
-            sim.run(until_after_sources=[stop, lambda s: s.timestep() >= limit])
+            sim.run(until_after_sources=[stop, 80])
             self.assertTrue(result.converged)
             self.assertLess(sim.timestep(), plan.steps)
             self.assertEqual(int(result.steps), sim.timestep())
@@ -243,6 +229,15 @@ class TestJax(unittest.TestCase):
             result = backend.prepare(sim, steps, until_after_sources=stop).run()
             self.assertFalse(result.converged)
             self.assertEqual(int(result.steps), expected)
+
+    def test_duration_before_decay(self):
+        sim, _ = cavity()
+        self.addCleanup(sim.reset_meep)
+        stop = mp.stop_when_dft_decayed(tol=1e-3, minimum_run_time=19)
+        result = backend.prepare(sim, until_after_sources=[5, stop]).run()
+        sim.run(until_after_sources=[5, stop])
+        self.assertFalse(result.converged)
+        self.assertEqual(int(result.steps), sim.timestep())
 
     def test_decay_on_grid_plane(self):
         # At x=1.15 this monitor has just one sample along x. Its first
@@ -632,20 +627,21 @@ class TestJax(unittest.TestCase):
         self.addCleanup(sim.reset_meep)
         with self.assertRaisesRegex(ValueError, "positive integer"):
             backend.prepare(sim, 0)
-        with self.assertRaisesRegex(NotImplementedError, "stop_when"):
-            backend.prepare(sim, 100, until_after_sources=lambda s: True)
+        for rule in (lambda s: True, mp.stop_when_flux_decayed(own[0])):
+            with self.assertRaisesRegex(NotImplementedError, "stop_when"):
+                backend.prepare(sim, 100, until_after_sources=rule)
+        stop = mp.stop_when_dft_decayed(tol=1e-4)
+        with self.assertRaisesRegex(NotImplementedError, "one decay"):
+            backend.prepare(sim, 100, until=[stop, stop])
         with self.assertRaisesRegex(ValueError, "only one"):
             backend.prepare(sim, until=10, until_after_sources=10)
         with self.assertRaisesRegex(ValueError, "maximum_run_time"):
-            backend.prepare(sim, until=mp.stop_when_dft_decayed(tol=1e-4))
-        with self.assertRaisesRegex(ValueError, "tol=1e-5"):
-            backend.prepare(sim, 100, until=mp.stop_when_flux_decayed(own[0]))
+            backend.prepare(sim, until=stop)
+        with self.assertRaisesRegex(ValueError, "precision"):
+            backend.prepare(sim, 100, until=mp.stop_when_dft_decayed(tol=1e-18))
         with self.assertRaisesRegex(ValueError, "finite and positive"):
             backend.prepare(sim, 100, until=mp.stop_when_dft_decayed(tol=np.nan))
         self.assertIsNone(sim.fields)
-        _, monitors = cavity()
-        with self.assertRaisesRegex(ValueError, "another simulation"):
-            backend.prepare(sim, 100, until=mp.stop_when_flux_decayed(monitors[0]))
         sim.force_complex_fields = True
         with self.assertRaisesRegex(NotImplementedError, "real Cartesian"):
             backend.prepare(sim, 100)
