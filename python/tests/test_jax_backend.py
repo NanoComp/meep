@@ -218,6 +218,18 @@ class TestJax(unittest.TestCase):
                     actual, mp.get_fluxes(monitor), rtol=3e-4, atol=2e-8
                 )
 
+    def test_weak_field_decay(self):
+        sim, _ = cavity()
+        self.addCleanup(sim.reset_meep)
+        sim.dft_objects.clear()
+        # The field is representable in float32 even when its square underflows.
+        sim.sources[0].amplitude = 1e-24
+        stop = mp.stop_when_fields_decayed(3, mp.Hy, mp.Vector3(0.77, 0.134), 1e-4)
+        result = backend.prepare(sim, 1200, until_after_sources=stop).run()
+        sim.run(until_after_sources=[stop, lambda s: s.timestep() >= 1200])
+        self.assertTrue(result.converged)
+        self.assertEqual(int(result.steps), sim.timestep())
+
     def test_decay_limit(self):
         for maximum, expected in [(None, 400), (20, 481)]:
             sim, _ = cavity()
@@ -641,6 +653,11 @@ class TestJax(unittest.TestCase):
             backend.prepare(sim, 100, until=mp.stop_when_dft_decayed(tol=1e-18))
         with self.assertRaisesRegex(ValueError, "finite and positive"):
             backend.prepare(sim, 100, until=mp.stop_when_dft_decayed(tol=np.nan))
+        for name in ("minimum_run_time", "maximum_run_time"):
+            for value in (np.nan, -1):
+                stop = mp.stop_when_dft_decayed(tol=1e-4, **{name: value})
+                with self.assertRaisesRegex(ValueError, name):
+                    backend.prepare(sim, 100, until=stop)
         self.assertIsNone(sim.fields)
         sim.force_complex_fields = True
         with self.assertRaisesRegex(NotImplementedError, "real Cartesian"):

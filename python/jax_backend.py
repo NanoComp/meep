@@ -229,6 +229,8 @@ def _field_decay(window, component, point, decay, stride, sim, solver):
         raise ValueError("Field decay requires an interior sampling point")
     indices = np.ravel_multi_index(tuple(sites), shape)
     weights = weights[keep].astype(dtype)
+    # Meep compares squared fields. Compare amplitudes to avoid float32 underflow.
+    threshold = dtype(np.sqrt(decay))
 
     # Each window starts at the rounded time of the previous check.
     dt = sim.fields.dt
@@ -241,13 +243,13 @@ def _field_decay(window, component, point, decay, stride, sim, solver):
     def check(state, step, history):
         current, peak = history
         field = state[2 if magnetic else 3][axis]
-        value = jnp.dot(field.ravel()[indices], weights)
-        current = jnp.where(step % stride == 0, jnp.maximum(current, value**2), current)
+        value = abs(jnp.dot(field.ravel()[indices], weights))
+        current = jnp.where(step % stride == 0, jnp.maximum(current, value), current)
         due = jnp.asarray(ends)[step]
         peak = jnp.maximum(peak, current)
         return (
             (jnp.where(due, 0, current), peak),
-            due & (current <= decay * peak),
+            due & (current <= threshold * peak),
         )
 
     return check, (dtype(0), dtype(0))
@@ -656,7 +658,12 @@ def _schedule(sim, steps, until, until_after_sources):
             _check_positive("decay_by", decay)
             condition = partial(_field_decay, *rule._field_decay)
         elif hasattr(rule, "_dft_decay"):
-            tol, _, limit = rule._dft_decay
+            tol, minimum, limit = rule._dft_decay
+            if not isinstance(minimum, Real) or not 0 <= minimum < np.inf:
+                raise ValueError("minimum_run_time must be finite and nonnegative")
+            if limit is not None:
+                _check_positive("maximum_run_time", limit)
+                maximum = limit
             precision = np.float64 if jax.config.x64_enabled else np.float32
             _check_positive("tol", tol)
             if tol < np.finfo(precision).eps:
@@ -666,7 +673,6 @@ def _schedule(sim, steps, until, until_after_sources):
                 raise ValueError(
                     f"tol={tol:g} is below {precision.__name__} precision. {hint}"
                 )
-            maximum = limit or np.inf
             condition = partial(_dft_decay, *rule._dft_decay, precision)
         else:
             raise NotImplementedError(
