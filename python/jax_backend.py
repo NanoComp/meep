@@ -643,6 +643,11 @@ class Plan:
         return self._solve(jax.device_put(inverse_epsilon, self.inverse_epsilon.device))
 
 
+def _check_positive(name, value):
+    if not isinstance(value, Real) or not 0 < value < np.inf:
+        raise ValueError(f"{name} must be finite and positive")
+
+
 def _schedule(sim, steps, until, until_after_sources, dtype):
     if steps is not None and (type(steps) is not int or steps < 1):
         raise ValueError("steps must be a positive integer")
@@ -662,18 +667,15 @@ def _schedule(sim, steps, until, until_after_sources, dtype):
             duration = min(duration, float(rule))
         elif hasattr(rule, "_field_decay"):
             window, _, _, decay, _ = rule._field_decay
-            if not np.isfinite(window) or window <= 0:
-                raise ValueError("Field decay requires a positive time window")
-            if not np.isfinite(decay) or decay <= 0:
-                raise ValueError("decay_by must be finite and positive")
+            _check_positive("Field decay window dt", window)
+            _check_positive("decay_by", decay)
             conditions.append(partial(_field_decay, *rule._field_decay))
         elif hasattr(rule, "_dft_decay"):
             flux, tol, _, limit = rule._dft_decay
             if flux is not None and flux not in sim.dft_objects:
                 raise ValueError("Flux monitor belongs to another simulation")
             precision = np.float64 if flux is None and jax.config.x64_enabled else dtype
-            if not isinstance(tol, Real) or not np.isfinite(tol) or tol <= 0:
-                raise ValueError("tol must be finite and positive")
+            _check_positive("tol", tol)
             if tol < np.finfo(precision).eps:
                 hint = "Increase tol."
                 if precision == np.float32:
