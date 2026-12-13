@@ -152,9 +152,10 @@ absolute simulation time, even with `until_after_sources`, which gates
 the check until the last source ends. A limit reached before decay gives
 `converged=False`. Fixed-length runs return `converged=None`.
 
-Gradients use the steps executed and treat the stopping step as fixed.
-The upper bound still sets the size of source tables and affects checkpoint
-memory. Use fixed lengths when comparing derivatives near a change in stop time.
+Gradients treat the stopping step as fixed. Use fixed lengths when comparing
+derivatives near a change in stop time. Check gradients against a longer
+run too, since flux can stabilize before its derivative. The upper bound
+sets the size of source tables and affects checkpoint memory.
 
 ## Supported simulations
 
