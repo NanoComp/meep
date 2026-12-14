@@ -681,6 +681,8 @@ void _get_eigenmode(meep::fields *f, double frequency, meep::direction d, const 
 %feature("nothreadallow") _get_array_slice_dimensions;
 %feature("nothreadallow") _get_array_metadata;
 %feature("nothreadallow") _get_yee_data;
+%feature("nothreadallow") _yee_map;
+%feature("nothreadallow") _yee_weights;
 %feature("nothreadallow") _get_gradient;
 %feature("nothreadallow") _get_dft_array;
 
@@ -1638,6 +1640,8 @@ PyObject *_get_array_slice_dimensions(meep::fields *f, const meep::volume &where
                                       bool collapse_empty_dimensions, bool snap_empty_dimensions,
                                       meep::component cgrid = Centered, PyObject *min_max_loc = NULL);
 PyObject *_get_yee_data(meep::fields *f, int steps, bool single);
+PyObject *_yee_map(meep::fields *f, meep::component c, PyObject *box);
+PyObject *_yee_weights(meep::fields *f, const meep::volume &where);
 PyObject *_get_array_metadata(meep::fields *f, const meep::volume &where);
 
 %ignore eps_func;

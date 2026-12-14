@@ -1,4 +1,4 @@
-"""Optional JAX time stepping for real Cartesian Meep simulations."""
+"""Optional JAX time stepping for Cartesian Meep simulations."""
 
 from bisect import bisect_left, bisect_right
 from collections.abc import Callable
@@ -56,25 +56,96 @@ def _component(c):
     return mp.component_direction(c), mp.is_magnetic(c)
 
 
-def _shift(x, axis, forward, metal):
-    if not metal[axis]:
+def _shift(x, axis, forward, metal, phase):
+    if phase[axis] == 1 and not metal[axis]:
         return jnp.roll(x, -1 if forward else 1, axis)
     n = x.shape[axis]
     body = lax.slice_in_dim(x, int(forward), n - int(not forward), axis=axis)
+    if phase[axis] != 1:
+        edge = lax.slice_in_dim(
+            x, 0 if forward else n - 1, 1 if forward else n, axis=axis
+        )
+        factor = phase[axis] if forward else phase[axis].conjugate()
+        edge = edge * jnp.asarray(factor, x.dtype)
+        return lax.concatenate((body, edge) if forward else (edge, body), axis)
     padding = [(0, 0)] * 3
     padding[axis] = (0, 1) if forward else (1, 0)
     return jnp.pad(body, padding)
 
 
-def _monitor(sim, monitor, region, grid_shape, steps, dtype):
-    """Register a centered monitor using Meep's own cubature and sampling stride."""
-    flux = isinstance(monitor, mp.DftFlux)
-    if flux:
+def _mapping(f, i, magnetic, start, size):
+    c = ((mp.Hx, mp.Hy, mp.Hz) if magnetic else (mp.Ex, mp.Ey, mp.Ez))[i]
+    indices, phase = mp._yee_map(f, c, (*start, *size))
+    return indices, phase if phase.imag.any() else phase.real
+
+
+def _mapped(f, i, magnetic, start, size):
+    indices, phase = _mapping(f, i, magnetic, start, size)
+
+    def sample(fields):
+        values = fields[i]
+        return values.ravel()[indices] * jnp.asarray(phase, values.dtype)
+
+    return sample
+
+
+def _halo(f, shape, reduced, i, magnetic):
+    # A mirror preserves the two transverse coordinates. Ask Meep for
+    # one interior mapping per face, then copy the entire plane in JAX.
+    faces = []
+    for a, n in enumerate(shape):
+        if reduced[a]:
+            low = (a == i) == magnetic
+            point = [m // 2 for m in shape]
+            point[a] = 0 if low else n - 1
+            index, phase = _mapping(f, i, magnetic, point, (1, 1, 1))
+            source = int(np.unravel_index(index.item(), shape)[a])
+            faces.append((a, low, source, phase.item()))
+
+    def exchange(x):
+        for a, low, source, phase in faces:
+            body = lax.slice_in_dim(x, int(low), shape[a] - int(not low), axis=a)
+            edge = lax.slice_in_dim(x, source, source + 1, axis=a)
+            edge = phase * edge if phase else jnp.zeros_like(edge)
+            x = lax.concatenate((edge, body) if low else (body, edge), a)
+        return x
+
+    return exchange
+
+
+def _flux_regions(sim, monitor):
+    if sim.symmetries and monitor.func == sim._add_flux:
+        # Use the same reduced planes and weights as add_dft_flux. The DFT
+        # decay test depends on the stored E and H samples individually.
+        def reduce(volumes, *_):
+            return sim.fields.S.symmetry_reduce(volumes)
+
+        head = sim._add_fluxish_stuff(reduce, None, monitor.regions, 0)
+        if head is None:
+            raise ValueError("Flux regions cancel under reflection")
+        try:
+            plane = head
+            while plane:
+                yield plane.v, mp.component_direction(plane.c), plane.weight.real
+                plane = plane.next
+        finally:
+            head.__swig_destroy__(head)
+        return
+
+    for region in monitor.regions:
         volume = sim._volume_from_kwargs(center=region.center, size=region.size)
-        region_weight = complex(region.weight).real
         normal = region.direction
         if normal == mp.AUTOMATIC:
             normal = sim.fields.normal_direction(volume)
+        yield volume, normal, complex(region.weight).real
+
+
+def _monitor(sim, monitor, region, solver):
+    """Register a centered monitor using Meep's own cubature and sampling stride."""
+    grid_shape, steps, dtype = solver.shape, solver.steps, solver.dtype
+    flux = isinstance(monitor, mp.DftFlux)
+    if flux:
+        volume, normal, region_weight = region
         if normal not in (mp.X, mp.Y, mp.Z):
             raise NotImplementedError("Expected a Cartesian flux plane")
         j, k = (normal + 1) % 3, (normal + 2) % 3
@@ -86,37 +157,28 @@ def _monitor(sim, monitor, region, grid_shape, steps, dtype):
         chunk = monitor.chunks
     if chunk is None:
         raise ValueError("The monitor has no active fields")
-    *coords, weights = sim.get_array_metadata(vol=volume)
-    weights = weights.reshape(tuple(map(len, coords))).astype(dtype, copy=False)
     origin = sim.fields.gv.little_corner()
-    # A zero-thickness plane can span one or two native DFT samples. The
-    # distinction matters for decay, which uses the unweighted H samples.
-    shift = mp.zero_ivec(sim.fields.gv.dim)
-    lower = sim.fields.vec2diel_floor(volume.get_min_corner(), sim.resolution, shift)
-    upper = sim.fields.vec2diel_ceil(volume.get_max_corner(), sim.resolution, shift)
     bounds, reductions = [], []
-    for axis, (ticks, n) in enumerate(zip(coords, grid_shape)):
-        if n == 1:
-            bounds.append((0, 1))
-            reductions.append((axis, None))
-            continue
-        # Meep centers monitors on odd half-grid coordinates, including
-        # when a translated cell has an odd lower corner.
-        first = ticks[0] * sim.resolution - (origin.in_direction(axis) // 2 + 0.5)
-        lo = (lower.in_direction(axis) - origin.in_direction(axis)) // 2
-        hi = (upper.in_direction(axis) - origin.in_direction(axis)) // 2 + 1
-        if len(ticks) == 1 and hi == lo + 1:
-            reductions.append((axis, None))
-        elif len(ticks) == 1:
-            offset = dtype(first - lo)
-            reductions.append((axis, offset))
-            bracket = np.array([1 - offset, offset], dtype=dtype)
-            weights = weights * bracket.reshape(
-                tuple(2 if a == axis else 1 for a in range(3))
-            )
-        if lo < 0 or hi >= n:
-            raise NotImplementedError("Monitor regions must be inside the cell")
+    mapped = solver.halo
+    weights = dtype(1)
+    for axis, (lower, w) in enumerate(mp._yee_weights(sim.fields, volume)):
+        lo = (lower - origin.in_direction(axis)) // 2
+        hi = lo + len(w)
+        # Zero-width monitors interpolate one or two staggered samples.
+        if volume.in_direction(axis) == 0:
+            reductions.append((axis, dtype(w[1]) if len(w) == 2 else None))
+        if not solver.halo and (lo < 0 or hi >= grid_shape[axis]):
+            if solver.metal[axis] or lo < -1 or hi > grid_shape[axis] + 1:
+                raise NotImplementedError("Monitor regions must be inside the cell")
+            mapped = True
         bounds.append((lo, hi))
+        if flux:
+            weights = weights * w.astype(dtype).reshape(
+                tuple(-1 if a == axis else 1 for a in range(3))
+            )
+    if len(bounds) == 2:
+        bounds.append((0, 1))
+        reductions.append((2, None))
     shape = tuple(hi - lo for lo, hi in bounds)
     stride = chunk.get_decimation_factor()
     dt = sim.fields.dt
@@ -139,27 +201,35 @@ def _monitor(sim, monitor, region, grid_shape, steps, dtype):
         complex_dtype, copy=False
     )
 
-    def sample(field, i, magnetic):
+    def sampler(i, magnetic):
         # Each unshifted Yee coordinate needs a half-cell average.
         axes = [a for a, n in enumerate(grid_shape) if n > 1 and (a == i) == magnetic]
-        x = field[i][
-            tuple(slice(lo, hi + (a in axes)) for a, (lo, hi) in enumerate(bounds))
-        ]
-        for a in axes:
-            x = 0.5 * (
-                lax.slice_in_dim(x, 0, x.shape[a] - 1, axis=a)
-                + lax.slice_in_dim(x, 1, x.shape[a], axis=a)
-            )
-        return x
+        slices = tuple(slice(lo, hi + (a in axes)) for a, (lo, hi) in enumerate(bounds))
+        if mapped:
+            start = [s.start for s in slices]
+            size = [s.stop - s.start for s in slices]
+            read = _mapped(sim.fields, i, magnetic, start, size)
+        else:
+
+            def read(field):
+                return field[i][slices]
+
+        def sample(e, h):
+            x = read(h if magnetic else e)
+            for a in axes:
+                x = 0.5 * (
+                    lax.slice_in_dim(x, 0, x.shape[a] - 1, axis=a)
+                    + lax.slice_in_dim(x, 1, x.shape[a], axis=a)
+                )
+            return x
+
+        return sample
+
+    samplers = [sampler(*c) for c in components]
 
     def accumulate(old, e, h, t):
         def update():
-            samples = jnp.stack(
-                [
-                    sample(h if magnetic else e, i, magnetic)
-                    for i, magnetic in components
-                ]
-            )
+            samples = jnp.stack([sample(e, h) for sample in samplers])
             index = t // stride
             factor = (
                 jnp.asarray(coarse_phase)[index // width]
@@ -225,9 +295,19 @@ def _field_decay(window, component, point, decay, stride, sim, solver):
     weights = np.prod(np.where(corners, p[:, None] % 1, 1 - p[:, None] % 1), axis=0)
     keep = weights > 1e-13
     sites = np.floor(p).astype(int)[:, None] + corners[:, keep]
-    if np.any(sites < 0) or np.any(sites >= np.array(shape)[:, None]):
-        raise ValueError("Field decay requires an interior sampling point")
-    indices = np.ravel_multi_index(tuple(sites), shape)
+    if solver.halo:
+        start = sites.min(axis=1)
+        size = sites.max(axis=1) - start + 1
+        read = _mapped(sim.fields, axis, magnetic, start, size)
+        indices = np.ravel_multi_index(tuple(sites - start[:, None]), size)
+    else:
+        if np.any(sites < 0) or np.any(sites >= np.array(shape)[:, None]):
+            raise ValueError("Field decay requires an interior sampling point")
+        indices = np.ravel_multi_index(tuple(sites), shape)
+
+        def read(fields):
+            return fields[axis]
+
     weights = weights[keep].astype(dtype)
     # Meep compares squared fields. Compare amplitudes to avoid float32 underflow.
     threshold = dtype(np.sqrt(decay))
@@ -242,7 +322,7 @@ def _field_decay(window, component, point, decay, stride, sim, solver):
 
     def check(state, step, history):
         current, peak = history
-        field = state[2 if magnetic else 3][axis]
+        field = read(state[2 if magnetic else 3])
         value = abs(jnp.dot(field.ravel()[indices], weights))
         current = jnp.where(step % stride == 0, jnp.maximum(current, value), current)
         due = jnp.asarray(ends)[step]
@@ -342,13 +422,18 @@ def _scan(update, state, steps, done=None):
 class _Yee:
     """Static grid and operators captured by JAX. Holds no live Meep driver."""
 
-    def __init__(
-        self, sim, steps, dtype, tensors, profiles, sources, poles, condition, start
-    ):
+    def __init__(self, sim, steps, dtype, data, condition, start):
         f = sim.fields
         grid = f.gv
+        inverse, tensors, profiles, sources, poles, self.phase = data
         self.steps, self.dtype = steps, dtype
-        self.shape = (grid.nx(), grid.ny(), max(1, grid.nz()))
+        self.shape = inverse.shape[1:]
+        self.reduced = tuple(
+            n > m for n, m in zip(self.shape, (grid.nx(), grid.ny(), max(1, grid.nz())))
+        )
+        self.halo = any(self.reduced)
+        self.real = f.is_real
+        self.beta = dtype(2 * np.pi * f.beta / sim.resolution)
         self.invariant = tuple(n == 1 for n in self.shape)
         self.courant = dtype(f.dt * sim.resolution)
         self.metal = tuple(
@@ -373,18 +458,12 @@ class _Yee:
         for monitor in sim.dft_objects:
             if isinstance(monitor, mp.DftFlux):
                 group = []
-                for region in monitor.regions:
-                    group.append(
-                        (float(complex(region.weight).real), len(self.flux_planes))
-                    )
-                    self.flux_planes.append(
-                        _monitor(sim, monitor, region, self.shape, steps, dtype)
-                    )
+                for region in _flux_regions(sim, monitor):
+                    group.append((region[2], len(self.flux_planes)))
+                    self.flux_planes.append(_monitor(sim, monitor, region, self))
                 self.groups.append(group)
             else:
-                self.field_regions.append(
-                    _monitor(sim, monitor, None, self.shape, steps, dtype)
-                )
+                self.field_regions.append(_monitor(sim, monitor, None, self))
         self.monitors = self.flux_planes + self.field_regions
         self.source_end = start
         self.condition = condition(sim, self) if condition is not None else None
@@ -392,15 +471,27 @@ class _Yee:
         # the material tensor couples the out-of-plane polarization.
         polarizations = {(i == 2) != magnetic for magnetic, i, *_ in self.sources}
         strengths = [(key, _rows(sigma)) for key, sigma in poles.items()]
-        if grid.dim == mp.D3 or any(
-            (i == 2) != (j == 2)
-            for rows in [self.couplings, *(r for _, r in strengths)]
-            for i, row in enumerate(rows)
-            for j in row
+        if (
+            grid.dim == mp.D3
+            or self.beta
+            or any(
+                (i == 2) != (j == 2)
+                for rows in [self.couplings, *(r for _, r in strengths)]
+                for i, row in enumerate(rows)
+                for j in row
+            )
         ):
             polarizations = {True, False}
 
         self.polarizations = polarizations
+        self.exchange = {}
+        if self.halo:
+            for magnetic in (True, False):
+                self.exchange[magnetic] = {
+                    i: _halo(f, self.shape, self.reduced, i, magnetic)
+                    for i in range(3)
+                    if self.active(i, magnetic)
+                }
         self.poles = []
         for (_, frequency, gamma, drude), rows in strengths:
             drive = (2 * np.pi * frequency * f.dt) ** 2
@@ -435,20 +526,35 @@ class _Yee:
     def active(self, i, magnetic):
         return ((i == 2) != magnetic) in self.polarizations
 
+    def connect(self, fields, magnetic):
+        if not self.halo:
+            return fields
+        out = list(fields)
+        for i, exchange in self.exchange[magnetic].items():
+            out[i] = exchange(fields[i])
+        return tuple(out)
+
     def wall(self, x, i, magnetic):
         for a, n in enumerate(self.shape):
             if self.metal[a] and (a == i) == magnetic:
                 shape = [1, 1, 1]
                 shape[a] = n
-                x = jnp.where(jnp.arange(n).reshape(shape) > 0, x, 0)
+                x = jnp.where(
+                    jnp.arange(n).reshape(shape) != (n - 1 if self.reduced[a] else 0),
+                    x,
+                    0,
+                )
         return x
 
     def advance(self, f, u, other, t, magnetic):
         def diff(i, a):
             x = other[i]
             if self.invariant[a]:
-                return 0
-            return _shift(x, a, magnetic, self.metal) - x
+                if not self.beta:
+                    return 0
+                # 2D fields with exp(2 pi i kz z) dependence (step_db.cpp).
+                return self.beta * x * (1 if self.real else (1j if magnetic else -1j))
+            return _shift(x, a, magnetic, self.metal, self.phase) - x
 
         out, aux = [], list(u)
         for i in range(3):
@@ -470,7 +576,9 @@ class _Yee:
                 aux[i] = self.wall(v, i, magnetic)
             for is_h, c, indices, amps, wave in self.sources:
                 if (is_h, c) == (magnetic, i):
-                    current = jnp.real(amps * jnp.asarray(wave)[t])
+                    current = amps * jnp.asarray(wave)[t]
+                    if self.real:
+                        current = current.real
                     x = x.ravel().at[indices].add(-current).reshape(self.shape)
             out.append(self.wall(x, i, magnetic))
         return tuple(out), tuple(aux)
@@ -505,9 +613,11 @@ class _Yee:
         value = diagonal * field[i]
         for j, coeff in row.items():
             # Both chi1inv and sigma use Meep's staggered tensor product.
-            product = coeff * (field[j] + _shift(field[j], j, False, self.metal))
+            product = coeff * (
+                field[j] + _shift(field[j], j, False, self.metal, self.phase)
+            )
             value = value + 0.25 * self.wall(
-                product + _shift(product, i, True, self.metal), i, False
+                product + _shift(product, i, True, self.metal, self.phase), i, False
             )
         return value
 
@@ -516,7 +626,7 @@ class _Yee:
         # w is the old dielectric response before the longitudinal PML update.
         b, d, h, e, ub, ud, w, polarization, spectra = state
         bn, ub = self.advance(b, ub, e, t, True)
-        h = self.constitutive(bn, b, h, True)
+        h = self.connect(self.constitutive(bn, b, h, True), True)
         if self.profiles and not self.store_w:
             w = tuple(inverse[i] * d[i] for i in range(3))
         d, ud = self.advance(d, ud, h, t, False)
@@ -524,6 +634,8 @@ class _Yee:
         free = list(d)
         for pole, (p, _) in zip(self.poles, polarization):
             free[pole.axis] = free[pole.axis] - p
+        if any(self.couplings):
+            free = self.connect(free, False)
         wn = tuple(
             (
                 self.electric_response(free, i, inverse[i], row)
@@ -532,7 +644,9 @@ class _Yee:
             )
             for i, row in enumerate(self.couplings)
         )
-        e = self.constitutive(wn, w, e, False)
+        if any(p.couplings for p in self.poles):
+            wn = self.connect(wn, False)
+        e = self.connect(self.constitutive(wn, w, e, False), False)
         # Like update_pols.cpp, drive each pole with W before longitudinal PML.
         pn = []
         for pole, (p, delta) in zip(self.poles, polarization):
@@ -569,7 +683,10 @@ class _Yee:
             raise TypeError("Expected a real inverse dielectric map")
         inverse = jnp.asarray(inverse, dtype=self.dtype)
 
-        zero = (jnp.zeros(self.shape, self.dtype),) * 3
+        field_dtype = (
+            self.dtype if self.real else np.result_type(self.dtype, np.complex64)
+        )
+        zero = (jnp.zeros(self.shape, field_dtype),) * 3
         aux = zero if self.profiles else ()
         initial = tuple(
             jnp.zeros(m.shape, np.result_type(self.dtype, np.complex64))
@@ -608,16 +725,12 @@ class Plan:
     """A fixed grid, source schedule and monitor layout reusable across materials."""
 
     def __init__(self, sim, steps, device, dtype, condition, start):
-        inverse, tensors, profiles, sources, poles = mp._get_yee_data(
-            sim.fields, steps, dtype == np.float32
-        )
-        solver = _Yee(
-            sim, steps, dtype, tensors, profiles, sources, poles, condition, start
-        )
+        data = mp._get_yee_data(sim.fields, steps, dtype == np.float32)
+        solver = _Yee(sim, steps, dtype, data, condition, start)
         self.steps = steps
         self.dt = sim.fields.dt
         self.shape = solver.shape
-        self.inverse_epsilon = jax.device_put(inverse, device)
+        self.inverse_epsilon = jax.device_put(data[0], device)
         self._solve = jax.jit(solver.solve)
         self.flux_from_spectra = jax.jit(solver.flux_from_spectra)
 
@@ -717,16 +830,10 @@ def prepare(
         raise ValueError(
             "Double precision requires JAX_ENABLE_X64=1 and double-precision Meep"
         )
-    if (
-        sim.dimensions not in (2, 3)
-        or sim.symmetries
-        or any(sim.bfast_scaled_k)
-        or (sim.k_point and sim.k_point.norm() != 0)
-        or sim.force_complex_fields
-    ):
-        raise NotImplementedError(
-            "Expected real Cartesian fields without symmetry reduction"
-        )
+    if sim.dimensions not in (2, 3) or any(sim.bfast_scaled_k):
+        raise NotImplementedError("Expected Cartesian fields without BFAST")
+    if any(not isinstance(s, mp.Mirror) for s in sim.symmetries):
+        raise NotImplementedError("JAX supports mirror symmetries only")
     if sim.load_fields_file:
         raise NotImplementedError("JAX cannot resume a field checkpoint")
     for monitor in sim.dft_objects:

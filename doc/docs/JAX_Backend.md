@@ -48,9 +48,10 @@ remain available for `sim.run()`. Call
 `sim.reset_meep()` after preparation to release the native grid if you only
 need the plan. Time subsequent calls with `jax.block_until_ready` as above.
 
-Fields default to float32 and spectra to complex64. For float64 fields and
-complex128 spectra, use double-precision Meep, set `JAX_ENABLE_X64=1` before
-starting Python, and pass `dtype=jnp.float64` to `prepare`.
+The default precision is float32 for real fields and complex64 for complex
+fields and spectra. For float64 and complex128, use double-precision Meep,
+set `JAX_ENABLE_X64=1` before starting Python, and pass `dtype=jnp.float64` to
+`prepare`. The inverse permittivity stays real in both cases.
 
 * `electric` and `magnetic` are staggered fields with shape
   `(3, nx, ny, nz)` and `nz=1` in 2D. H trails E by half a time step.
@@ -91,6 +92,48 @@ profiles or boundaries change. The sweep reuses the plan and returns one
 flux value per scale. `jax.lax.map` runs one design at a time. To trade
 memory for parallelism, pass `batch_size=2` or use `jax.vmap(objective)(scales)`
 to evaluate all designs together.
+
+## Periodic structures and symmetry
+
+For a periodic waveguide, model one period and set `k_point` in cycles per
+unit length. The field acquires a phase of `2π k_x L_x` across a period
+of length `L_x`. For example, this unit cell has one air hole in a dielectric
+strip. The odd mirror in y is consistent with an Hz source on its axis.
+
+```python
+cell = mp.Simulation(
+    cell_size=mp.Vector3(1, 12), resolution=20,
+    geometry=[mp.Block(size=mp.Vector3(mp.inf, 1.2, mp.inf),
+                       material=mp.Medium(epsilon=13)), mp.Cylinder(0.36)],
+    boundary_layers=[mp.PML(1, direction=mp.Y)],
+    k_point=mp.Vector3(0.31),
+    symmetries=[mp.Mirror(mp.Y, phase=-1)],
+    sources=[mp.Source(mp.GaussianSource(0.25, fwidth=1.5),
+                       mp.Hz, mp.Vector3(0.1234))],
+)
+cell.add_dft_fields([mp.Hz], [0.25], center=mp.Vector3(), size=mp.Vector3(0.6, 4))
+period = jax_backend.prepare(cell, steps=401)
+print(period.shape, period.run().dft[0][0, 0])
+```
+
+As in native Meep, use `force_complex_fields=True` to retain complex
+fields even at zero wavevector. Prepare a new plan for each `k_point`.
+A fixed transverse wavevector corresponds to different angles at different
+frequencies. Broadband fixed-angle sources (BFAST) require native Meep.
+
+Each [mirror](Exploiting_Symmetry.md) must preserve the geometry, excitation
+and boundary conditions. Meep selects the reduced grid. With symmetry,
+`plan.shape` includes the boundary samples needed by the staggered fields,
+one extra plane per mirrored axis relative to `sim.fields.gv`.
+Use `plan.inverse_epsilon` as the starting point for sweeps and preserve
+the symmetry in every variation. Monitors use the original cell coordinates,
+including regions outside the simulated portion. As in native Meep, mirror
+symmetry can combine equivalent flux regions. Each entry in `result.spectra`
+then corresponds to a retained plane. Mode monitors keep the full plane.
+
+For sensitive results, check a full-cell run at the same resolution. Grid
+rounding and subpixel averaging near material corners can break a geometric
+symmetry on the discrete grid.
 
 ## Dispersive materials
 
@@ -159,18 +202,18 @@ sets the size of source tables and affects checkpoint memory.
 
 ## Supported simulations
 
-Start from zero fields and keep materials fixed during each run. Use real
-fields in 2D or 3D, linear media with unit permeability, ordinary current
-sources and interior monitors. Real symmetric permittivity tensors and
+Start from zero fields and keep materials fixed during each run. Use
+Cartesian grids in 2D or 3D, linear media with unit permeability and
+ordinary current sources. Real symmetric permittivity tensors and
 loss through pole damping are supported.
 Use native Meep for explicit conductivity, magnetic dispersion, stochastic
 or gyrotropic susceptibilities. Each axis supports a pair
-of PEC or zero-phase periodic boundaries. PML layers are supported.
+of PEC or Bloch-periodic boundaries. PML layers are supported.
 DFT field and mode monitors require
 `yee_grid=False`. Leave `persist=False` for DFT fields. Mode monitors
 return flux only. JAX cannot resume a checkpoint or a simulation that
-has already stepped. Use native Meep for symmetry reduction,
-complex fields, mode decomposition, near-to-far transforms or arbitrary Python callbacks.
+has already stepped. Use native Meep for rotations,
+mode decomposition, near-to-far transforms or arbitrary Python callbacks.
 
 The serial `make -C python check-adjoint` job compares fields, flux and
 gradients against Meep. To run only the backend tests after building,

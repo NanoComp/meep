@@ -128,6 +128,15 @@ class TestHoleyWvgCavity(ApproxComparisonTestCase):
             (0.16803607214428834, 1.2907652919660887e-4),
         ]
 
+        trans, stop = self.init_transmission()
+        self.sim.run(until_after_sources=stop)
+        res = zip(mp.get_flux_freqs(trans), mp.get_fluxes(trans))
+
+        tol = 1e-8 if mp.is_single_precision() else 1e-10
+        for e, r in zip(expected, res):
+            self.assertClose(e, r, epsilon=tol)
+
+    def init_transmission(self):
         self.sim.sources = [
             mp.Source(
                 mp.GaussianSource(self.fcen, fwidth=self.df),
@@ -148,17 +157,7 @@ class TestHoleyWvgCavity(ApproxComparisonTestCase):
             self.fcen, self.df, self.nfreq, freg, decimation_factor=1
         )
 
-        self.sim.run(
-            until_after_sources=mp.stop_when_fields_decayed(
-                50, mp.Ey, mp.Vector3((0.5 * self.sx) - self.dpml - 0.5, 0), 1e-1
-            )
-        )
-
-        res = zip(mp.get_flux_freqs(trans), mp.get_fluxes(trans))
-
-        tol = 1e-8 if mp.is_single_precision() else 1e-10
-        for e, r in zip(expected, res):
-            self.assertClose(e, r, epsilon=tol)
+        return trans, mp.stop_when_fields_decayed(50, mp.Ey, freg.center, 1e-1)
 
 
 if __name__ == "__main__":

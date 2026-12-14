@@ -283,6 +283,29 @@ class TestJax(unittest.TestCase):
         self.assertEqual(int(result.steps), sim.timestep())
         np.testing.assert_allclose(result.flux[0], mp.get_fluxes(monitor), rtol=3e-4)
 
+    def test_mirror_flux_decay(self):
+        sim, _ = cavity()
+        self.addCleanup(sim.reset_meep)
+        sim.sources[0].center = mp.Vector3(-1.3)
+        sim.symmetries = [mp.Mirror(mp.Y)]
+        sim.dft_objects.clear()
+        flux = sim.add_flux(
+            0.85,
+            0.2,
+            3,
+            *(
+                mp.FluxRegion(center=mp.Vector3(1.2, y), size=mp.Vector3(0, 0.7))
+                for y in (-0.6, 0.6)
+            ),
+        )
+        stop = mp.stop_when_dft_decayed(tol=1e-3)
+        result = backend.prepare(sim, until_after_sources=[stop, 80]).run()
+        sim.run(until_after_sources=[stop, 80])
+        self.assertTrue(result.converged)
+        self.assertEqual(len(result.spectra), 1)
+        self.assertEqual(int(result.steps), sim.timestep())
+        np.testing.assert_allclose(result.flux[0], mp.get_fluxes(flux), rtol=3e-4)
+
     def test_grid_layout(self):
         for shift, chunks in [(0.125, 1), (0, 4)]:
             with self.subTest(shift=shift, chunks=chunks):
@@ -348,8 +371,9 @@ class TestJax(unittest.TestCase):
         # Resolve the fastest of the three silicon resonances.
         self.check_strip_3d(Si, courant=0.2)
 
-    def check_strip_3d(self, core, courant):
+    def check_strip_3d(self, core, courant, symmetries=()):
         sim = mp.Simulation(
+            symmetries=symmetries,
             cell_size=mp.Vector3(4, 3, 2.5),
             resolution=10,
             Courant=courant,
@@ -658,11 +682,11 @@ class TestJax(unittest.TestCase):
                 stop = mp.stop_when_dft_decayed(tol=1e-4, **{name: value})
                 with self.assertRaisesRegex(ValueError, name):
                     backend.prepare(sim, 100, until=stop)
-        self.assertIsNone(sim.fields)
-        sim.force_complex_fields = True
-        with self.assertRaisesRegex(NotImplementedError, "real Cartesian"):
+        sim.symmetries = [mp.Rotate2(mp.Z)]
+        with self.assertRaisesRegex(NotImplementedError, "mirror"):
             backend.prepare(sim, 100)
-        sim.force_complex_fields = False
+        self.assertIsNone(sim.fields)
+        sim.symmetries = []
         plan = backend.prepare(sim, 100)
         with self.assertRaisesRegex(ValueError, "fresh simulation"):
             backend.prepare(sim, 100)
@@ -686,6 +710,91 @@ class TestJax(unittest.TestCase):
         sim.run(until=lambda s: s.timestep() >= 301)
         np.testing.assert_allclose(
             result.flux[0], mp.get_fluxes(monitors[0]), rtol=1e-10, atol=1e-13
+        )
+
+    def test_complex_fields(self):
+        sim, monitors = cavity(mp.Hz)
+        sim.force_complex_fields = True
+        sim.sources[0].amplitude = 1j
+        self.compare(sim, monitors, 301)
+
+    def test_bloch(self):
+        for ky in (-0.17, 0.17):
+            with self.subTest(ky=ky):
+                sim, monitors = cavity(periodic=True)
+                sim.k_point = mp.Vector3(y=ky)
+                monitors.append(
+                    sim.add_flux(
+                        0.85,
+                        0.2,
+                        3,
+                        mp.FluxRegion(center=mp.Vector3(1), size=mp.Vector3(0, 4)),
+                    )
+                )
+                self.compare(sim, monitors, 301)
+
+    def test_upstream_gaussian_beam(self):
+        from test_gaussianbeam import TestGaussianBeamSource
+
+        sim, monitor, _ = TestGaussianBeamSource().init_beam(
+            -40, mp.GaussianBeam2DSource
+        )
+        self.addCleanup(sim.reset_meep)
+        result = backend.prepare(sim, until_after_sources=50).run()
+        sim.run(until_after_sources=50)
+        self.assertEqual(int(result.steps), sim.timestep())
+        reference = sim.get_dft_array(monitor, mp.Ez, 0)
+        self.assertLess(
+            np.linalg.norm(result.dft[0][0, 0] - reference),
+            5e-5 * np.linalg.norm(reference),
+        )
+
+    def test_upstream_mirror_cavity(self):
+        from test_holey_wvg_cavity import TestHoleyWvgCavity
+
+        cavity = TestHoleyWvgCavity()
+        cavity.setUp()
+        monitor, stop = cavity.init_transmission()
+        sim = cavity.sim
+        self.addCleanup(sim.reset_meep)
+        plan = backend.prepare(sim, steps=20000, until_after_sources=stop)
+        result = plan.run()
+        sim.run(until_after_sources=stop)
+        self.assertTrue(result.converged)
+        self.assertEqual(int(result.steps), sim.timestep())
+        reference = np.array(mp.get_fluxes(monitor))
+        self.assertLess(
+            np.linalg.norm(result.flux[0] - reference), 3e-4 * np.linalg.norm(reference)
+        )
+
+    def test_upstream_bands(self):
+        from test_holey_wvg_bands import TestHoleyWvgBands
+
+        bands = TestHoleyWvgBands()
+        bands.setUp()
+        sim = bands.sim
+        self.addCleanup(sim.reset_meep)
+        sim.k_point = mp.Vector3(0.31)
+        components = [mp.Hz, mp.Ex, mp.Ey]
+        monitor = sim.add_dft_fields(
+            components, [bands.fcen], center=mp.Vector3(), size=mp.Vector3(0.6, 4)
+        )
+        plan = backend.prepare(sim, steps=401)
+        self.assertLess(plan.shape[1], 0.6 * sim.resolution * sim.cell_size.y)
+        result = plan.run()
+        sim.run(until=lambda s: s.timestep() >= plan.steps)
+        for i, c in enumerate(components):
+            reference = sim.get_dft_array(monitor, c, 0)
+            self.assertGreater(np.linalg.norm(reference), 1e-6)
+            np.testing.assert_allclose(
+                result.dft[0][i, 0], reference, rtol=4e-4, atol=1e-6
+            )
+
+    def test_mirrors_3d(self):
+        self.check_strip_3d(
+            mp.Medium(index=2),
+            courant=0.5,
+            symmetries=[mp.Mirror(mp.Y, phase=-1), mp.Mirror(mp.Z)],
         )
 
     def test_upstream_bend(self):

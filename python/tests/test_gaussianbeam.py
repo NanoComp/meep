@@ -7,7 +7,7 @@ import meep as mp
 
 
 class TestGaussianBeamSource(unittest.TestCase):
-    def gaussian_beam(self, rot_angle, beamfunc=mp.GaussianBeamSource):
+    def init_beam(self, rot_angle, beamfunc):
 
         s = 14
         resolution = 25
@@ -54,19 +54,21 @@ class TestGaussianBeamSource(unittest.TestCase):
             size=mp.Vector3(s - 2 * dpml, s - 2 * dpml),
         )
 
+        return sim, cell_dft_fields, mp.Vector3(src_x, src_y) + beam_x0
+
+    def gaussian_beam(self, rot_angle, beamfunc=mp.GaussianBeamSource):
+        sim, cell_dft_fields, focus = self.init_beam(rot_angle, beamfunc)
         sim.run(until_after_sources=50)
 
         Ez_cell = sim.get_dft_array(cell_dft_fields, mp.Ez, 0)
-        [x, y, z, w] = sim.get_array_metadata(dft_cell=cell_dft_fields)
+        x, y, _, _ = sim.get_array_metadata(dft_cell=cell_dft_fields)
 
         tol = 0.05
         idx_x = np.nonzero(
-            (np.squeeze(x) > (src_x + beam_x0.x - tol))
-            & (np.squeeze(x) < (src_x + beam_x0.x + tol))
+            (np.squeeze(x) > (focus.x - tol)) & (np.squeeze(x) < (focus.x + tol))
         )
         idx_y = np.nonzero(
-            (np.squeeze(y) > (src_y + beam_x0.y - tol))
-            & (np.squeeze(y) < (src_y + beam_x0.y + tol))
+            (np.squeeze(y) > (focus.y - tol)) & (np.squeeze(y) < (focus.y + tol))
         )
 
         Ez_beam_x0 = Ez_cell[np.squeeze(idx_x)[0], np.squeeze(idx_y)[0]]
