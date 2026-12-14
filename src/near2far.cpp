@@ -343,6 +343,7 @@ void greencyl(std::complex<double> *EH, const vec &x, double freq, double eps, d
 }
 
 void dft_near2far::farfield_lowlevel(std::complex<double> *EH, const vec &x, double greencyl_tol) {
+  dft_chunks_host_read(F);
   if (x.dim != D3 && x.dim != D2 && x.dim != Dcyl)
     meep::abort("only 2d or 3d or cylindrical far-field computation is supported");
   greenfunc green = x.dim == D2 ? green2d : green3d;

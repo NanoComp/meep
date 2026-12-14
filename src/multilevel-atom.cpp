@@ -115,18 +115,6 @@ static bool invert(realnum *S, int p) {
 #endif
 }
 
-typedef realnum *realnumP;
-typedef struct {
-  size_t sz_data;
-  size_t ntot;
-  realnum *GammaInv;                    // inv(1 + Gamma * dt / 2)
-  realnumP *P[NUM_FIELD_COMPONENTS][2]; // P[c][cmp][transition][i]
-  realnumP *P_prev[NUM_FIELD_COMPONENTS][2];
-  realnum *N;    // ntot x L array of centered grid populations N[i*L + level]
-  realnum *Ntmp; // temporary length L array of levels, used in updating
-  realnum data[1];
-} multilevel_data;
-
 void *multilevel_susceptibility::new_internal_data(realnum *W[NUM_FIELD_COMPONENTS][2],
                                                    const grid_volume &gv) const {
   size_t num = 0; // number of P components

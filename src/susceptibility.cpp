@@ -95,14 +95,6 @@ bool susceptibility::needs_W_notowned(component c, realnum *W[NUM_FIELD_COMPONEN
   return false;
 }
 
-typedef struct {
-  size_t sz_data;
-  size_t ntot;
-  realnum *P[NUM_FIELD_COMPONENTS][2];
-  realnum *P_prev[NUM_FIELD_COMPONENTS][2];
-  realnum data[1];
-} lorentzian_data;
-
 // for Lorentzian susc. the internal data is just a backup of P from
 // the previous timestep.
 void *lorentzian_susceptibility::new_internal_data(realnum *W[NUM_FIELD_COMPONENTS][2],
@@ -370,14 +362,6 @@ gyrotropic_susceptibility::gyrotropic_susceptibility(const vec &bias, realnum om
    Lorentzian susceptibility.  The advantage is that during update_P,
    we can directly access the value of P at each update point without
    averaging.  */
-
-typedef struct {
-  size_t sz_data;
-  size_t ntot;
-  realnum *P[NUM_FIELD_COMPONENTS][2][3];
-  realnum *P_prev[NUM_FIELD_COMPONENTS][2][3];
-  realnum data[1];
-} gyrotropy_data;
 
 void *gyrotropic_susceptibility::new_internal_data(realnum *W[NUM_FIELD_COMPONENTS][2],
                                                    const grid_volume &gv) const {

@@ -500,6 +500,7 @@ size_t _get_dft_data_size(meep::dft_chunk *dc) {
 }
 
 void _get_dft_data(meep::dft_chunk *dc, std::complex<double> *cdata, int size) {
+    meep::dft_chunks_host_read(dc);
     size_t istart;
     size_t n = meep::dft_chunks_Ntotal(dc, &istart) / 2;
     istart /= 2;
@@ -518,6 +519,7 @@ void _get_dft_data(meep::dft_chunk *dc, std::complex<double> *cdata, int size) {
 }
 
 void _load_dft_data(meep::dft_chunk *dc, std::complex<double> *cdata, int size) {
+    meep::dft_chunks_host_read(dc); // the other monitors keep their device values
     size_t istart;
     size_t n = meep::dft_chunks_Ntotal(dc, &istart) / 2;
     istart /= 2;
@@ -533,6 +535,7 @@ void _load_dft_data(meep::dft_chunk *dc, std::complex<double> *cdata, int size) 
         }
         istart += Nchunk;
     }
+    meep::dft_chunks_host_write(dc);
 }
 
 struct kpoint_list {
@@ -1551,6 +1554,26 @@ void _get_gradient(PyObject *grad, double scalegrad,
 
 %include "typemaps.i"
 %template(near_src_data) std::vector<meep::sourcedata>;
+
+// Simulation.run: fields::run_steps_with_probes with the probes given as lists of components and
+// points, and the samples (samples x probes, each the value of fields::get_field) written to cdata.
+%template(VecVector) std::vector<meep::vec>;
+%inline %{
+int _run_steps_with_probes(meep::fields *f, int n, const std::vector<int> &components,
+                           const std::vector<meep::vec> &points, int stride,
+                           std::complex<double> *cdata, int size) {
+  if (components.size() != points.size()) meep::abort("_run_steps_with_probes: mismatched probes");
+  if (stride < 1) stride = 1;
+  std::vector<meep::component> cs;
+  for (int c : components)
+    cs.push_back(meep::component(c));
+  size_t samples = 0;
+  for (int k = 1; k <= n; k++)
+    if ((f->t + k) % stride == 0) samples++;
+  if (size_t(size) < samples * cs.size()) meep::abort("_run_steps_with_probes: output too small");
+  return f->run_steps_with_probes(n, int(cs.size()), cs.data(), points.data(), stride, cdata);
+}
+%}
 
 %include "std_complex.i"
 %template(ComplexVector) std::vector<std::complex<double> >;

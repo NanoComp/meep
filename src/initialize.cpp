@@ -94,11 +94,16 @@ double Jmax(int m, int n) {
 
 static double ktrans, kax;
 static int m_for_J;
+// std::polar(rho, theta) is undefined for rho < 0, and J and J' change sign, so compute
+// rho * exp(i theta) directly (the same arithmetic as libstdc++'s polar).
+static complex<double> rho_exp_i(double rho, double theta) {
+  return complex<double>(rho * cos(theta), rho * sin(theta));
+}
 static complex<double> JJ(const vec &pt) {
-  return polar(J(m_for_J, ktrans * pt.r()), kax * pt.r());
+  return rho_exp_i(J(m_for_J, ktrans * pt.r()), kax * pt.r());
 }
 static complex<double> JP(const vec &pt) {
-  return polar(Jprime(m_for_J, ktrans * pt.r()), kax * pt.r());
+  return rho_exp_i(Jprime(m_for_J, ktrans * pt.r()), kax * pt.r());
 }
 
 // note: ktrans must use the radius of the whole cell (user_volume), not that of
@@ -138,6 +143,7 @@ void fields::initialize_with_n_tm(int ntot) {
 }
 
 void fields::initialize_field(component c, complex<double> func(const vec &)) {
+  host_read(BACKEND_FIELDS);
   require_component(c);
   for (int i = 0; i < num_chunks; i++)
     chunks[i]->initialize_field(c, func);
@@ -150,6 +156,7 @@ void fields::initialize_field(component c, complex<double> func(const vec &)) {
     update_eh(H_stuff);
     step_boundaries(H_stuff);
   }
+  host_write(BACKEND_FIELDS);
 }
 
 void fields_chunk::initialize_field(component c, complex<double> func(const vec &)) {

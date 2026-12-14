@@ -32,18 +32,54 @@ namespace meep {
 
 void fields::step_db(field_type ft) {
   if (ft != B_stuff && ft != D_stuff) meep::abort("step_db only works with B/D");
+  prepare_step_db(ft);
 
   for (int i = 0; i < num_chunks; i++)
+    if (chunks[i]->is_mine()) chunks[i]->step_db(ft);
+}
+
+void fields::prepare_step_db(field_type ft) {
+  for (int i = 0; i < num_chunks; i++)
     if (chunks[i]->is_mine())
-      if (chunks[i]->step_db(ft)) {
+      if (chunks[i]->prepare_step_db(ft)) {
         chunk_connections_valid = false;
         assert(changed_materials);
       }
 }
 
-bool fields_chunk::step_db(field_type ft) {
+// allocate the auxiliary arrays that step_db(ft) needs; returns true if f_u was allocated
+bool fields_chunk::prepare_step_db(field_type ft) {
   bool allocated_u = false;
+  const bool use_bfast = bfast_scaled_k[0] || bfast_scaled_k[1] || bfast_scaled_k[2];
 
+  DOCMP FOR_FT_COMPONENTS(ft, cc) {
+    if (f[cc][cmp]) {
+      const direction d_c = component_direction(cc);
+      const direction dsig0 = cycle_direction(gv.dim, d_c, 1);
+      const direction dsig = s->sigsize[dsig0] > 1 ? dsig0 : NO_DIRECTION;
+      const direction dsigu0 = cycle_direction(gv.dim, d_c, 2);
+      const direction dsigu = s->sigsize[dsigu0] > 1 ? dsigu0 : NO_DIRECTION;
+
+      if (dsig != NO_DIRECTION && s->conductivity[cc][d_c] && !f_cond[cc][cmp]) {
+        f_cond[cc][cmp] = new realnum[gv.ntot()];
+        memset(f_cond[cc][cmp], 0, sizeof(realnum) * gv.ntot());
+      }
+      if (dsigu != NO_DIRECTION && !f_u[cc][cmp]) {
+        f_u[cc][cmp] = new realnum[gv.ntot()];
+        memcpy(f_u[cc][cmp], f[cc][cmp], gv.ntot() * sizeof(realnum));
+        allocated_u = true;
+      }
+      if (use_bfast && !f_bfast[cc][cmp]) {
+        f_bfast[cc][cmp] = new realnum[gv.ntot()];
+        memset(f_bfast[cc][cmp], 0, sizeof(realnum) * gv.ntot());
+      }
+      if (gv.dim == Dcyl && d_c == Z && !f_rderiv_int) f_rderiv_int = new realnum[gv.ntot()];
+    }
+  }
+  return allocated_u;
+}
+
+void fields_chunk::step_db(field_type ft) {
   for (const auto &sub_gv : gvs_tiled) {
     DOCMP FOR_FT_COMPONENTS(ft, cc) {
       if (f[cc][cmp]) {
@@ -63,20 +99,6 @@ bool fields_chunk::step_db(field_type ft) {
         realnum *f_m = have_m ? f[c_m][cmp] : NULL;
         realnum *the_f = f[cc][cmp];
         bool use_bfast = bfast_scaled_k[0] || bfast_scaled_k[1] || bfast_scaled_k[2];
-
-        if (dsig != NO_DIRECTION && s->conductivity[cc][d_c] && !f_cond[cc][cmp]) {
-          f_cond[cc][cmp] = new realnum[gv.ntot()];
-          memset(f_cond[cc][cmp], 0, sizeof(realnum) * gv.ntot());
-        }
-        if (dsigu != NO_DIRECTION && !f_u[cc][cmp]) {
-          f_u[cc][cmp] = new realnum[gv.ntot()];
-          memcpy(f_u[cc][cmp], the_f, gv.ntot() * sizeof(realnum));
-          allocated_u = true;
-        }
-        if (use_bfast && !f_bfast[cc][cmp]) {
-          f_bfast[cc][cmp] = new realnum[gv.ntot()];
-          memset(f_bfast[cc][cmp], 0, sizeof(realnum) * gv.ntot());
-        }
 
         if (ft == D_stuff) { // strides are opposite sign for H curl
           stride_p = -stride_p;
@@ -101,7 +123,7 @@ bool fields_chunk::step_db(field_type ft) {
                  and get the correct derivative.  (More precisely,
                  the derivative and integral are replaced by differences
                  and sums, but you get the idea). */
-              if (!f_rderiv_int) f_rderiv_int = new realnum[gv.ntot()];
+              assert(f_rderiv_int); // allocated by prepare_step_db
               realnum ir0 = gv.origin_r() * gv.a + 0.5 * gv.iyee_shift(c_p).in_direction(R);
               memset(f_rderiv_int, 0, sizeof(realnum) * (gv.nz() + 1));
               int sr = gv.nz() + 1;
@@ -460,8 +482,6 @@ bool fields_chunk::step_db(field_type ft) {
         }
       }
     }
-
-  return allocated_u;
 }
 
 } // namespace meep

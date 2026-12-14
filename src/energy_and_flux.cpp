@@ -145,6 +145,9 @@ void fields_chunk::average_with_backup(component c) {
 
 void fields::synchronize_magnetic_fields() {
   if (synchronized_magnetic_fields++) return; // already synched
+  // Synchronizing changes the host copy only, and restore_magnetic_fields() returns it exactly
+  // to the current values, so the device copy stays valid.
+  host_read(BACKEND_FIELDS);
   for (int i = 0; i < num_chunks; i++)
     if (chunks[i]->is_mine()) {
       FOR_B_COMPONENTS(c) { chunks[i]->backup_component(c); }

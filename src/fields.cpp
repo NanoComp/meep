@@ -58,9 +58,15 @@ fields::fields(structure *s, double m, double beta, bool zero_fields_near_cylori
   num_chunks = s->num_chunks;
   typedef fields_chunk *fields_chunk_ptr;
   chunks = new fields_chunk_ptr[num_chunks];
-  for (int i = 0; i < num_chunks; i++)
+  for (int i = 0; i < num_chunks; i++) {
     chunks[i] = new fields_chunk(s->chunks[i], outdir, m, beta, zero_fields_near_cylorigin, i,
                                  loop_tile_base_db, bfast_scaled_k);
+    chunks[i]->owner = this;
+  }
+  backend = NULL;
+  backend_suspended = backend_busy = false;
+  allow_cpu_fallback = true;
+  host_stale = device_stale = 0;
   FOR_FIELD_TYPES(ft) {
     typedef realnum *realnum_ptr;
     comm_blocks[ft] = new realnum_ptr[num_chunks * num_chunks];
@@ -87,6 +93,7 @@ fields::fields(structure *s, double m, double beta, bool zero_fields_near_cylori
 
 fields::fields(const fields &thef)
     : S(thef.S), gv(thef.gv), user_volume(thef.user_volume), v(thef.v), working_on(&times_spent) {
+  thef.host_read(BACKEND_ALL); // the copy starts on the host, from current values
   shared_chunks = thef.shared_chunks;
   components_allocated = thef.components_allocated;
   synchronized_magnetic_fields = thef.synchronized_magnetic_fields;
@@ -113,8 +120,14 @@ fields::fields(const fields &thef)
   num_chunks = thef.num_chunks;
   typedef fields_chunk *fields_chunk_ptr;
   chunks = new fields_chunk_ptr[num_chunks];
-  for (int i = 0; i < num_chunks; i++)
+  for (int i = 0; i < num_chunks; i++) {
     chunks[i] = new fields_chunk(*thef.chunks[i], i);
+    chunks[i]->owner = this;
+  }
+  backend = NULL;
+  backend_suspended = backend_busy = false;
+  allow_cpu_fallback = thef.allow_cpu_fallback;
+  host_stale = device_stale = 0;
   FOR_FIELD_TYPES(ft) {
     typedef realnum *realnum_ptr;
     comm_blocks[ft] = new realnum_ptr[num_chunks * num_chunks];
@@ -128,6 +141,7 @@ fields::fields(const fields &thef)
 }
 
 fields::~fields() {
+  set_backend(NULL); // downloads first: DFT chunks may persist (adjoint calculations)
   for (int i = 0; i < num_chunks; i++)
     delete chunks[i];
   delete[] chunks;
@@ -246,6 +260,7 @@ fields_chunk::fields_chunk(structure_chunk *the_s, const char *od, double m, dou
       beta(beta), bfast_scaled_k(bfast_scaled_k) {
   s = the_s;
   chunk_idx = chunkidx;
+  owner = NULL;
   s->refcount++;
   outdir = od;
   new_s = NULL;
@@ -301,6 +316,7 @@ fields_chunk::fields_chunk(structure_chunk *the_s, const char *od, double m, dou
 
 fields_chunk::fields_chunk(const fields_chunk &thef, int chunkidx) : gv(thef.gv), v(thef.v) {
   chunk_idx = chunkidx;
+  owner = NULL;
   s = thef.s;
   s->refcount++;
   outdir = thef.outdir;
@@ -309,7 +325,7 @@ fields_chunk::fields_chunk(const fields_chunk &thef, int chunkidx) : gv(thef.gv)
   zero_fields_near_cylorigin = thef.zero_fields_near_cylorigin;
   beta = thef.beta;
   new_s = thef.new_s;
-  new_s->refcount++;
+  if (new_s) new_s->refcount++;
   is_real = thef.is_real;
   a = thef.a;
   Courant = thef.Courant;
@@ -319,13 +335,13 @@ fields_chunk::fields_chunk(const fields_chunk &thef, int chunkidx) : gv(thef.gv)
   FOR_FIELD_TYPES(ft) { gvs_eh[ft] = thef.gvs_eh[ft]; }
   FOR_FIELD_TYPES(ft) {
     polarization_state *cur = NULL;
+    pol[ft] = NULL;
     for (polarization_state *ocur = thef.pol[ft]; ocur; ocur = ocur->next) {
       polarization_state *p = new polarization_state;
       p->data = NULL;
       p->s = ocur->s;
       p->next = NULL;
-      pol[ft] = NULL;
-      if (ocur->data) p->data = p->s->copy_internal_data(p->data);
+      if (ocur->data) p->data = p->s->copy_internal_data(ocur->data);
       if (cur) {
         cur->next = p;
         cur = p;
@@ -346,6 +362,8 @@ fields_chunk::fields_chunk(const fields_chunk &thef, int chunkidx) : gv(thef.gv)
     f_w_backup[c][cmp] = NULL;
     f_cond_backup[c][cmp] = NULL;
     f_bfast_backup[c][cmp] = NULL;
+    f_minus_p[c][cmp] = NULL;
+    f_w_prev[c][cmp] = NULL;
   }
   FOR_COMPONENTS(c) DOCMP {
     if (!is_magnetic(c) && thef.f[c][cmp]) {
@@ -525,6 +543,7 @@ void fields::require_source_components() {
   bool aniso2d = is_aniso2d();
   for (int c = 0; c < NUM_FIELD_COMPONENTS; ++c)
     if (allneeded[c]) _require_component(component(c), aniso2d);
+  epochs.sources++; // the collective follow-up to the process-local add_srcdata
 }
 
 // check if we are in 2d but anisotropy couples xy with z
@@ -594,6 +613,7 @@ void fields::remove_sources() {
   sources = NULL;
   for (int i = 0; i < num_chunks; i++)
     chunks[i]->remove_sources();
+  epochs.sources++;
 }
 
 void fields_chunk::remove_susceptibilities(bool shared_chunks) {
@@ -615,6 +635,7 @@ void fields::remove_susceptibilities() {
   changed_materials = true;
   for (int i = 0; i < num_chunks; i++)
     chunks[i]->remove_susceptibilities(shared_chunks);
+  epochs.materials++;
 }
 
 void fields::remove_fluxes() {
@@ -648,6 +669,7 @@ void fields_chunk::zero_fields() {
 void fields::zero_fields() {
   for (int i = 0; i < num_chunks; i++)
     chunks[i]->zero_fields();
+  host_write(BACKEND_FIELDS); // every field array was overwritten: no host_read needed
 }
 
 void fields::reset() {
@@ -826,6 +848,7 @@ void fields::change_m(double new_m) {
   for (int i = 0; i < num_chunks; i++) {
     chunks[i]->change_m(new_m);
   }
+  epochs.cyl_m++;
 }
 
 void fields_chunk::change_m(double new_m) { m = new_m; }

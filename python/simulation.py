@@ -1334,6 +1334,8 @@ class Simulation:
         split_chunks_evenly: bool = True,
         chunk_layout=None,
         collect_stats: bool = False,
+        backend: Optional[str] = None,
+        allow_cpu_fallback: Optional[bool] = None,
     ):
         """
         All `Simulation` attributes are described in further detail below. In brackets
@@ -1571,6 +1573,16 @@ class Simulation:
           the exception of PML regions, which must be on their own chunk). When `False`,
           Meep attempts to allocate an equal amount of work to each processor, which can
           increase the performance of [parallel simulations](Parallel_Meep.md).
+
+        + **`backend` [ `string` ]** — Name of an optional accelerator backend that takes
+          the timesteps, or `"cpu"` for none. Defaults to the `MEEP_BACKEND` environment
+          variable, or `"cpu"` if it is unset.
+
+        + **`allow_cpu_fallback` [ `boolean` ]** — Whether a timestep that the backend
+          cannot take is taken on the CPU instead (`True`), or is an error (`False`), so
+          that a long run cannot fall back to the CPU unnoticed. Defaults to the
+          `MEEP_ALLOW_CPU_FALLBACK` environment variable, or `True` if it is unset. The
+          CW solver (`solve_cw`) always runs on the CPU.
         """
 
         self.cell_size = Vector3(*cell_size)
@@ -1608,6 +1620,7 @@ class Simulation:
         self.m = m
         self.force_complex_fields = force_complex_fields
         self.progress_interval = progress_interval
+        self._steps_batched = 0  # steps taken in batches by run (see _run_batched)
         self.init_sim_hooks = []
         self.run_index = 0
         self.filename_prefix = filename_prefix
@@ -1625,6 +1638,8 @@ class Simulation:
         self._is_initialized = False
         self.force_all_components = force_all_components
         self.split_chunks_evenly = split_chunks_evenly
+        self.backend = backend
+        self.allow_cpu_fallback = allow_cpu_fallback
         self.chunk_layout = chunk_layout
         self._chunk_layout_original = self.chunk_layout
         self.collect_stats = collect_stats
@@ -2665,10 +2680,24 @@ class Simulation:
         for hook in self.init_sim_hooks:
             hook()
 
+        self._attach_backend()
+
         self._is_initialized = True
 
         if self.load_fields_file:
             self.load_fields(self.load_fields_file, self.load_single_parallel_file)
+
+    def _attach_backend(self):
+        name = self.backend
+        if name is None:
+            name = os.environ.get("MEEP_BACKEND", "cpu")
+        allow = self.allow_cpu_fallback
+        if allow is None:
+            env = os.environ.get("MEEP_ALLOW_CPU_FALLBACK", "").strip().lower()
+            allow = env not in ("0", "false", "no", "off")
+        self.fields.allow_cpu_fallback = bool(allow)
+        if name and name != "cpu" and not self.fields.use_backend(name):
+            raise ValueError(f"Unknown Meep backend: {name}")
 
     def using_real_fields(self):
         cond1 = self.is_cylindrical and self.m != 0
@@ -2988,6 +3017,7 @@ class Simulation:
                 def stop_cond(sim, t0=t0, stop_time=stop_time):
                     return sim.round_time() >= t0 + stop_time
 
+                stop_cond._meep_batch = _TimeCondition(t0 + stop_time)
                 cond[i] = stop_cond
 
                 step_funcs = list(step_funcs)
@@ -3007,10 +3037,11 @@ class Simulation:
                     cond[i]
                 )
 
-        while not any([x(self) for x in cond]):
-            for func in step_funcs:
-                _eval_step_func(self, func, "step")
-            self.fields.step()
+        if not self._run_batched(cond, step_funcs):
+            while not any([x(self) for x in cond]):
+                for func in step_funcs:
+                    _eval_step_func(self, func, "step")
+                self.fields.step()
 
         # Translating the recursive scheme version of run-until into an iterative version
         # (because python isn't tail-call-optimized) means we need one extra iteration to
@@ -3033,6 +3064,72 @@ class Simulation:
             )
         self.run_index += 1
 
+    def _run_batched(self, cond, step_funcs):
+        """The loop of `_run_until`, taking the steps between the events of its conditions and
+        step functions in batches (see `_BatchNode`): returns `False` without stepping if one of
+        them is not batched, or if `MEEP_STEP_BATCHING=0`, and the step-by-step loop then runs.
+        At each batch boundary, every condition and step function is evaluated as in the
+        step-by-step loop; in between, they are known to do nothing but sample fields, which the
+        batch samples on its way and passes to them."""
+        if os.environ.get("MEEP_STEP_BATCHING", "1") == "0":
+            return False
+        nodes = [getattr(x, "_meep_batch", None) for x in cond]
+        nodes += [_batch_node(func) for func in step_funcs]
+        if not all(nodes):
+            return False
+        # batches of about target_seconds of wall time, for display_progress and interrupts
+        cap, target_seconds = 16, 0.25
+        while True:
+            f = self.fields
+            if _round_time_at(f.t, f.dt) != self.round_time():
+                # the schedules could not be computed: step by step from here
+                return False
+            if any([x(self) for x in cond]):
+                return True
+            for func in step_funcs:
+                _eval_step_func(self, func, "step")
+            t = f.t
+            events = [
+                e
+                for e in (node.next_event(self, t + 1) for node in nodes)
+                if e is not None
+            ]
+            n = min(min(events) - t, cap) if events else cap
+            probes = [p for node in nodes for p in node.probes(self, t + 1)]
+            start = mp.wall_time()
+            if probes:
+                stride = functools.reduce(math.gcd, [p.stride for p in probes])
+                steps = range((t // stride + 1) * stride, t + n + 1, stride)
+                out = np.zeros(len(steps) * len(probes), dtype=np.complex128)
+                mp._run_steps_with_probes(
+                    f,
+                    n,
+                    [p.component for p in probes],
+                    [
+                        py_v3_to_vec(self.dimensions, p.point, self.is_cylindrical)
+                        for p in probes
+                    ],
+                    stride,
+                    out,
+                )
+                out = out.reshape(len(steps), len(probes))
+                for k, p in enumerate(probes):
+                    # the steps evaluated for real (the last one) are not passed
+                    p.node.sample(
+                        self,
+                        [
+                            (u, complex(out[j, k]))
+                            for j, u in enumerate(steps)
+                            if u % p.stride == 0 and u < t + n
+                        ],
+                    )
+            else:
+                f.run_steps(n)
+            self._steps_batched += n
+            # the same batch length on every process
+            seconds = mp.max_to_all(mp.wall_time() - start)
+            cap = max(1, min(1 << 18, int(n * target_seconds / max(seconds, 1e-6))))
+
     def _run_sources_until(self, cond, step_funcs):
         if self.fields is None:
             self.init_sim()
@@ -3050,6 +3147,8 @@ class Simulation:
                 def f(sim, c=cond[i]):
                     return c(sim) and sim.round_time() >= ts
 
+                # c(sim) is evaluated at every step: f has the schedule of c
+                f._meep_batch = getattr(cond[i], "_meep_batch", None)
                 new_conds.append(f)
 
         self._run_until(new_conds, step_funcs)
@@ -4920,6 +5019,11 @@ class Simulation:
         else:
             raise ValueError("Invalid run configuration")
 
+        # Leave current host copies of the fields and DFT data when a backend took the steps.
+        # MEEP_BACKEND_END_SYNC=0 skips this, so that tests find readers missing a host_read.
+        if os.environ.get("MEEP_BACKEND_END_SYNC", "1") != "0":
+            self.fields.host_read()
+
     def print_times(self):
         """
         Call after running a simulation to print the times spent on various types of work.
@@ -5590,6 +5694,162 @@ def _create_boundary_region_from_boundary_layers(boundary_layers, gv):
     return br
 
 
+# Batched stepping (Simulation._run_batched)
+#
+# Simulation.run evaluates its stopping conditions and step functions before every timestep.
+# Most of these evaluations do nothing: the conditions and step functions below are known to act
+# only at certain steps (their events), and to do nothing in between except sample a field at a
+# point.  _run_batched takes the steps between events in one call, fields.run_steps, or
+# fields.run_steps_with_probes when fields are sampled, and passes the samples to the step
+# functions as they would have taken them.  Their events are computed with the arithmetic of
+# their closures, so that a batched run stops at the same step, prints the same output and
+# collects the same data as the step-by-step loop.  Any other step function or condition keeps
+# the step-by-step loop.
+
+
+def _round_time_at(t, dt):
+    """fields::round_time() at step t: the time t * dt rounded to single precision."""
+    return float(np.float32(t * dt))
+
+
+def _first_step(t, ok):
+    """The first step >= t for which ok(step) is true, or None; ok must be monotone."""
+    if ok(t):
+        return t
+    lo, width = t, 1
+    while not ok(t + width):
+        lo = t + width
+        width *= 2
+        if width > 1 << 62:
+            return None
+    hi = t + width
+    while hi - lo > 1:
+        mid = (lo + hi) // 2
+        if ok(mid):
+            hi = mid
+        else:
+            lo = mid
+    return hi
+
+
+def _is_probe_component(c):
+    """Whether c is a field component that fields.run_steps_with_probes can sample."""
+    return isinstance(c, numbers.Integral) and 0 <= c < mp.NUM_FIELD_COMPONENTS
+
+
+_Probe = namedtuple("_Probe", ["node", "component", "point", "stride"])
+
+
+class _BatchNode:
+    """The schedule of a stopping condition or step function in a batched run.  This base class
+    is for those that do nothing between batch boundaries (at_end, display_progress)."""
+
+    def next_event(self, sim, t):
+        """The first step >= t at which it must be evaluated (it may act, or stop the run), or
+        None."""
+        return None
+
+    def probes(self, sim, t):
+        """The fields it samples at the steps from t to the next event (exclusive), as _Probes;
+        it is called with them in sample()."""
+        return []
+
+    def sample(self, sim, samples):
+        """The evaluations at the steps of `samples`, a list of (step, field value)."""
+
+
+class _TimeCondition(_BatchNode):  # until=T in Simulation._run_until
+    def __init__(self, stop_time):
+        self.stop_time = stop_time
+
+    def next_event(self, sim, t):
+        dt = sim.fields.dt
+        return _first_step(t, lambda u: _round_time_at(u, dt) >= self.stop_time)
+
+
+class _FieldsDecayed(_BatchNode):  # stop_when_fields_decayed
+    def __init__(self, closure, dt, c, pt, sampling_interval):
+        self.closure, self.dt, self.c, self.pt = closure, dt, c, pt
+        self.sampling_interval = sampling_interval
+
+    def next_event(self, sim, t):  # the end of its time window
+        fdt, limit = sim.fields.dt, self.dt + self.closure["t0"]
+        return _first_step(t, lambda u: _round_time_at(u, fdt) > limit)
+
+    def probes(self, sim, t):
+        return [_Probe(self, self.c, self.pt, self.sampling_interval)]
+
+    def sample(self, sim, samples):
+        for _, value in samples:
+            self.closure["cur_max"] = max(self.closure["cur_max"], abs(value) ** 2)
+
+
+class _AtEvery(_BatchNode):
+    def __init__(self, closure, dt):
+        self.closure, self.dt = closure, dt
+
+    def next_event(self, sim, t):
+        fdt = sim.fields.dt
+        limit = self.closure["tlast"] + self.dt + (-0.5 * fdt)
+        return _first_step(t, lambda u: _round_time_at(u, fdt) >= limit)
+
+
+class _AtBeginning(_BatchNode):
+    def __init__(self, closure):
+        self.closure = closure
+
+    def next_event(self, sim, t):
+        return None if self.closure["done"] else t
+
+
+class _AfterSources(
+    _BatchNode
+):  # evaluates its step functions at every step after the sources
+    def __init__(self, nodes):
+        self.nodes = nodes
+
+    def _start(self, sim, t):  # the first step >= t after the sources
+        fdt, ts = sim.fields.dt, sim.fields.last_source_time()
+        return _first_step(t, lambda u: _round_time_at(u, fdt) >= ts)
+
+    def next_event(self, sim, t):
+        start = self._start(sim, t)
+        if start is None or start > t:
+            return start
+        events = [
+            e for e in (n.next_event(sim, t) for n in self.nodes) if e is not None
+        ]
+        return min(events) if events else None
+
+    def probes(self, sim, t):
+        if self._start(sim, t) != t:
+            return []
+        return [p for n in self.nodes for p in n.probes(sim, t)]
+
+
+class _HarminvSamples(_BatchNode):  # the data collection of a Harminv step function
+    def __init__(self, harminv):
+        self.h = harminv
+
+    def probes(self, sim, t):
+        return [_Probe(self, self.h.c, self.h.pt, 1)]
+
+    def sample(self, sim, samples):
+        dt = sim.fields.dt
+        for step, value in samples:  # as Harminv._collect_harminv
+            time = step * dt
+            self.h.data_dt = time - self.h.t0
+            self.h.t0 = time
+            self.h.data.append(value)
+
+
+def _batch_node(func):
+    """The _BatchNode of a step function, or None if it must be evaluated at every step."""
+    if isinstance(func, Harminv):
+        return _HarminvSamples(func) if _is_probe_component(func.c) else None
+    return getattr(func, "_meep_batch", None)
+
+
 # Private step functions
 
 
@@ -5637,6 +5897,9 @@ def after_sources(*step_funcs):
             for func in step_funcs:
                 _eval_step_func(sim, func, todo)
 
+    nodes = [_batch_node(func) for func in step_funcs]
+    if all(nodes):
+        _after_sources._meep_batch = _AfterSources(nodes)
     return _after_sources
 
 
@@ -5680,6 +5943,7 @@ def at_beginning(*step_funcs):
                 _eval_step_func(sim, f, todo)
             closure["done"] = True
 
+    _beg._meep_batch = _AtBeginning(closure)
     return _beg
 
 
@@ -5695,6 +5959,7 @@ def at_end(*step_funcs):
             for func in step_funcs:
                 _eval_step_func(sim, func, "finish")
 
+    _end._meep_batch = _BatchNode()  # nothing until the end of the run
     return _end
 
 
@@ -5712,6 +5977,7 @@ def at_every(dt, *step_funcs):
                 _eval_step_func(sim, func, todo)
             closure["tlast"] = t
 
+    _every._meep_batch = _AtEvery(closure, dt)
     return _every
 
 
@@ -5889,6 +6155,8 @@ def stop_when_fields_decayed(
                 )
             return old_cur <= closure["max_abs"] * decay_by
 
+    if _is_probe_component(c):
+        _stop._meep_batch = _FieldsDecayed(closure, dt, c, pt, sampling_interval)
     return _stop
 
 
@@ -6180,6 +6448,9 @@ def display_progress(t0, t, dt):
                 print(msg_fmt.format(val1, t, val2, val3, val4))
             closure["tlast"] = t1
 
+    _disp._meep_batch = (
+        _BatchNode()
+    )  # wall-clock based: evaluated at every batch boundary
     return _disp
 
 

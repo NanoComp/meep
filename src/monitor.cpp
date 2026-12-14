@@ -102,6 +102,16 @@ complex<double> fields::get_field(component c, const vec &loc, bool parallel) co
       ivec ilocs[8];
       double w[8];
       complex<double> res = 0.0;
+      if (backend && !backend_busy && (host_stale & BACKEND_FIELDS)) {
+        // read the stencil points from the backend instead of downloading every field
+        std::vector<probe_term> terms;
+        const complex<double> post_phase = probe_terms(c, loc, terms);
+        if (backend_probe_value(terms, res)) {
+          if (post_phase != 1.0) res *= post_phase;
+          return parallel ? sum_to_all(res) : res;
+        }
+        res = 0.0; // the host arrays are current now
+      }
       gv.interpolate(c, loc, ilocs, w);
       for (int argh = 0; argh < 8 && w[argh]; argh++)
         res += w[argh] * get_field(c, ilocs[argh], false);
@@ -118,8 +128,13 @@ complex<double> fields::get_field(component c, const ivec &origloc, bool paralle
   for (int sn = 0; sn < S.multiplicity(); sn++)
     for (int i = 0; i < num_chunks; i++)
       if (chunks[i]->gv.owns(S.transform(iloc, sn))) {
-        complex<double> val = S.phase_shift(c, sn) * kphase *
-                              chunks[i]->get_field(S.transform(c, sn), S.transform(iloc, sn));
+        const component tc = S.transform(c, sn);
+        const ivec tiloc = S.transform(iloc, sn);
+        complex<double> fval;
+        const ptrdiff_t idx =
+            chunks[i]->is_mine() && chunks[i]->f[tc][0] ? chunks[i]->gv.index(tc, tiloc) : -1;
+        if (idx < 0 || !read_points(i, tc, 1, &idx, &fval)) fval = chunks[i]->get_field(tc, tiloc);
+        complex<double> val = S.phase_shift(c, sn) * kphase * fval;
         return parallel ? sum_to_all(val) : val;
       }
   return 0.0;

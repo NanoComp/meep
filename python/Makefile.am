@@ -41,6 +41,7 @@ TESTS =                                        \
     $(TEST_DIR)/test_adjoint_chunks.py         \
     $(TEST_DIR)/test_antenna_radiation.py      \
     $(TEST_DIR)/test_array_metadata.py         \
+    $(TEST_DIR)/test_backend.py                \
     $(TEST_DIR)/test_bend_flux.py              \
     $(TEST_DIR)/test_binary_partition_utils.py \
     $(TEST_DIR)/test_boundaries_1D.py          \
@@ -85,6 +86,7 @@ TESTS =                                        \
     $(TEST_DIR)/test_refl_angular.py           \
     $(TEST_DIR)/test_ring.py                   \
     $(TEST_DIR)/test_ring_cyl.py               \
+    $(TEST_DIR)/test_run_batching.py           \
     $(TEST_DIR)/test_simulation.py             \
     $(TEST_DIR)/test_solve_cw.py               \
     $(TEST_DIR)/test_special_kz.py             \
