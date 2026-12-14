@@ -126,7 +126,11 @@ and boundary conditions. Meep selects the reduced grid. With symmetry,
 `plan.shape` includes the boundary samples needed by the staggered fields,
 one extra plane per mirrored axis relative to `sim.fields.gv`.
 Use `plan.inverse_epsilon` as the starting point for sweeps and preserve
-the symmetry in every variation. Monitors use the original cell coordinates,
+the symmetry in every variation. For example, the reduced grid can contain
+samples half a cell to either side of a mirror. Use the same design variable
+for both so that JAX sums their contributions to the gradient.
+
+Monitors use the original cell coordinates,
 including regions outside the simulated portion. As in native Meep, mirror
 symmetry can combine equivalent flux regions. Each entry in `result.spectra`
 then corresponds to a retained plane. Mode monitors keep the full plane.
