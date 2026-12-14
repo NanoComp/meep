@@ -100,14 +100,13 @@ def _halo(f, shape, reduced, i, magnetic):
             point[a] = 0 if low else n - 1
             index, phase = _mapping(f, i, magnetic, point, (1, 1, 1))
             source = int(np.unravel_index(index.item(), shape)[a])
-            faces.append((a, low, source, phase.item()))
+            faces.append((a, point[a], source, phase.item()))
 
     def exchange(x):
-        for a, low, source, phase in faces:
-            body = lax.slice_in_dim(x, int(low), shape[a] - int(not low), axis=a)
+        for a, destination, source, phase in faces:
             edge = lax.slice_in_dim(x, source, source + 1, axis=a)
             edge = phase * edge if phase else jnp.zeros_like(edge)
-            x = lax.concatenate((edge, body) if low else (body, edge), a)
+            x = lax.dynamic_update_slice_in_dim(x, edge, destination, axis=a)
         return x
 
     return exchange
