@@ -1,0 +1,79 @@
+name: GPU tests
+
+# Tests the optional CUDA backend on a self-hosted runner with NVIDIA GPUs: the GPU results
+# must equal the CPU's bit for bit in double precision (MEEP_CUDA_BITWISE=1).
+#
+# Inert unless the repository variable MEEP_GPU_RUNNER is 'true' and a runner with the labels
+# "self-hosted" and "gpu" is registered.  Scheduled and manual runs only: a self-hosted
+# runner must not run the code of pull requests from forks.
+#
+# The runner provides the CUDA toolkit (nvcc in the PATH), MPI, Python 3 with the packages of
+# python/requirements.txt and mpi4py, and Meep's build dependencies (libctl, harminv, MPB,
+# HDF5, FFTW, GSL, SWIG); NCCL is used if its header is in /usr/include.  Extra configure
+# flags (e.g. --with-libctl=DIR or --with-cuda-architectures=90) can be set in the repository
+# variable MEEP_GPU_CONFIGURE_FLAGS.
+
+on:
+  schedule:
+    - cron: 0 4 * * * # 4 AM UTC
+  workflow_dispatch:
+
+jobs:
+  gpu:
+    name: "CUDA backend on GPUs"
+    if: ${{ vars.MEEP_GPU_RUNNER == 'true' }}
+    runs-on: [self-hosted, gpu]
+    timeout-minutes: 300
+
+    steps:
+    - name: Checkout Meep repository
+      uses: actions/checkout@v7
+
+    - name: Build (MPI, CUDA)
+      env:
+        EXTRA_FLAGS: ${{ vars.MEEP_GPU_CONFIGURE_FLAGS }}
+      run: |
+        nccl=""
+        [ -f /usr/include/nccl.h ] && nccl="--with-nccl"
+        autoreconf --verbose --install --symlink --force
+        # shellcheck disable=SC2086
+        ./configure --enable-maintainer-mode --with-mpi --with-cuda ${nccl} ${EXTRA_FLAGS} CC=mpicc CXX=mpic++
+        make -j "$(nproc)"
+        echo "GPUS=$(nvidia-smi -L | grep -c '^GPU')" >> "$GITHUB_ENV"
+
+    - name: test_cuda_backend.py (one process)
+      env:
+        MEEP_CUDA_BITWISE: 1
+      run: PYTHONPATH=$PWD/python python3 python/tests/test_cuda_backend.py
+
+    - name: test_cuda_backend.py with the cuda-single backend
+      env:
+        MEEP_CUDA_TEST_BACKEND: cuda-single
+      run: PYTHONPATH=$PWD/python python3 python/tests/test_cuda_backend.py
+
+    - name: Python suite and adjoint tests on the GPU (one process, one test at a time)
+      env:
+        MEEP_BACKEND: cuda
+        MEEP_CUDA_BITWISE: 1
+      run: |
+        make -C python check RUNCODE="timeout 1800 env OMP_NUM_THREADS=2"
+        make -C python check-adjoint RUNCODE="timeout 1800 env OMP_NUM_THREADS=2"
+
+    - name: Two processes on two GPUs
+      if: ${{ env.GPUS >= 2 }}
+      env:
+        MEEP_CUDA_BITWISE: 1
+      run: |
+        export PYTHONPATH=$PWD/python
+        mpirun -np 2 python3 python/tests/test_cuda_backend.py
+        if grep -q 'define HAVE_NCCL 1' config.h; then
+          MEEP_CUDA_TRANSPORT=mpi mpirun -np 2 python3 python/tests/test_cuda_backend.py
+        fi
+        mpirun -np 3 python3 python/tests/test_cuda_backend.py TestCudaBackend.test_process_layouts
+
+    - name: Archive test logs
+      if: failure()
+      uses: actions/upload-artifact@v7
+      with:
+        name: gpu-tests-log
+        path: python/test-suite.log

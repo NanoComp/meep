@@ -54,6 +54,7 @@ nav:
     - 'Exploiting Symmetry': 'Exploiting_Symmetry.md'
     - 'Perfectly Matched Layers': 'Perfectly_Matched_Layer.md'
     - 'Parallel Meep': 'Parallel_Meep.md'
+    - 'GPU Acceleration': 'GPU_Acceleration.md'
     - 'Synchronizing the Magnetic and Electric Fields': 'Synchronizing_the_Magnetic_and_Electric_Fields.md'
     - 'Mode Decomposition': 'Mode_Decomposition.md'
     - 'Field Functions': 'Field_Functions.md'
