@@ -314,6 +314,17 @@ class TestJax(unittest.TestCase):
                 sim.num_chunks = chunks
                 self.compare(sim, monitors, 301)
 
+        for ny in (2, 3):
+            with self.subTest(ny=ny):
+                sim = mp.Simulation(
+                    cell_size=mp.Vector3(2, ny / 8),
+                    resolution=8,
+                    symmetries=[mp.Mirror(mp.Y)],
+                )
+                self.addCleanup(sim.reset_meep)
+                plan = backend.prepare(sim, 1)
+                self.assertEqual(plan.shape, (16, ny + 1, 1))
+
     def test_periodic_stretched_pml(self):
         sim, monitors = cavity(periodic=True)
         # Halfway through the PML, kappa - sigma = 1 but kappa + sigma = 1.25.

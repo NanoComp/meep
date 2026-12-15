@@ -60,7 +60,9 @@ struct yee_grid {
   explicit yee_grid(const meep::fields *f) : g(f->gv), origin(g.little_corner()) {
     using namespace meep;
     LOOP_OVER_DIRECTIONS(g.dim, d) {
-      halo[d] = g.num_direction(d) < f->user_volume.num_direction(d);
+      // Padding can leave a mirrored axis as wide as the original cell.
+      for (int sn = 1; sn < f->S.multiplicity(); ++sn)
+        halo[d] |= f->S.transform(d, sn).flipped;
       shape[d] = g.num_direction(d) + halo[d];
     }
   }
@@ -120,15 +122,14 @@ template <typename T> static PyObject *copy_yee_data(meep::fields *f, int steps)
   if (!f || steps <= 0 || (f->gv.dim != D2 && f->gv.dim != D3) || count_processors() != 1)
     return PyErr_Format(PyExc_ValueError, "Expected a serial Cartesian grid");
 
-  if (f->gv.nx() < 2 || f->gv.ny() < 2 || (f->gv.dim == D3 && f->gv.nz() < 2))
-    return PyErr_Format(
-        PyExc_ValueError,
-        "JAX requires at least two grid cells per dimension. Use zero z size for 2D.");
-
   // Initialization hooks can change the grid after Python's input checks.
   if (f->is_phasing())
     return PyErr_Format(PyExc_NotImplementedError, "JAX requires time-independent materials");
   LOOP_OVER_DIRECTIONS(f->gv.dim, d) {
+    if (f->user_volume.num_direction(d) < 2)
+      return PyErr_Format(
+          PyExc_ValueError,
+          "JAX requires at least two grid cells per dimension. Use zero z size for 2D.");
     const auto low = f->get_boundary(Low, d);
     if (low != f->get_boundary(High, d) || (low != Metallic && low != Periodic))
       return PyErr_Format(PyExc_NotImplementedError,
