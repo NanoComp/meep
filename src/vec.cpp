@@ -1267,20 +1267,14 @@ signed_direction symmetry::transform(direction d, int n) const {
       return next->transform(d, nrest);
   }
   else {
-    signed_direction sd;
-    if (nme == 1) sd = S[d];
-    if (S[d].flipped)
-      sd = flip(transform(S[d].d, nme - 1));
-    else
-      sd = transform(S[d].d, nme - 1);
-
+    signed_direction sd = transform(S[d].d, nme - 1);
+    if (S[d].flipped) sd = flip(sd);
     if (next && nrest) {
-      if (sd.flipped)
-        return flip(next->transform(sd.d, nrest)) * ph;
-      else
-        return next->transform(sd.d, nrest) * ph;
+      // Preserve the phase accumulated by previous turns of this rotation.
+      signed_direction rest = next->transform(sd.d, nrest);
+      return (sd.flipped ? flip(rest) : rest) * (sd.phase * ph);
     }
-    else { return sd * ph; }
+    return sd * ph;
   }
 }
 

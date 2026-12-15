@@ -53,6 +53,50 @@ class TestDFTFields(ApproxComparisonTestCase):
         dft_fields = sim.add_dft_fields([mp.Ez], self.fcen, 0, 1, yee_grid=True)
         sim.run(until=100)
 
+    def test_rotated_dft_array(self):
+        # Separate off-center monitors expose the exchange of Hx and Hy
+        # under Rotate4, both in the array dimensions and in the values.
+        components = [mp.Ez, mp.Hx, mp.Hy]
+
+        def fields(order, phase, symmetries=None):
+            point = mp.Vector3(0.42, 0.29)
+            sim = mp.Simulation(
+                cell_size=mp.Vector3(4, 4, 3),
+                resolution=8,
+                boundary_layers=[mp.PML(0.5)],
+                symmetries=symmetries,
+                force_complex_fields=bool(phase.imag),
+                sources=[
+                    mp.Source(
+                        mp.GaussianSource(0.77, fwidth=0.6, cutoff=2),
+                        mp.Ez,
+                        point.rotate(mp.Vector3(z=1), 2 * np.pi * j / order),
+                        amplitude=phase**j,
+                    )
+                    for j in range(1 if symmetries else order)
+                ],
+            )
+            self.addCleanup(sim.reset_meep)
+            region = mp.Volume(center=mp.Vector3(-0.75), size=mp.Vector3(1, 2, 1))
+            monitors = {
+                c: sim.add_dft_fields([c], [0.77], where=region) for c in components
+            }
+            sim.run(until=8)
+            return {c: sim.get_dft_array(monitors[c], c, 0) for c in components}
+
+        tol = 1e-5 if mp.is_single_precision() else 1e-10
+        for order, symmetries in [
+            (2, [mp.Rotate2(mp.Z, phase=-1)]),
+            (4, [mp.Rotate4(mp.Z, phase=1j), mp.Mirror(mp.Z, phase=-1)]),
+        ]:
+            phase = symmetries[0].phase
+            full = fields(order, phase)
+            reduced = fields(order, phase, symmetries)
+            for c in components:
+                with self.subTest(order=order, component=c):
+                    self.assertEqual(reduced[c].shape, full[c].shape)
+                    self.assertClose(reduced[c], full[c], epsilon=tol)
+
     def test_get_dft_array(self):
         sim = self.init()
         sim.init_sim()

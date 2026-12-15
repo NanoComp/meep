@@ -156,27 +156,15 @@ std::unique_ptr<binary_partition> choose_chunkdivision(grid_volume &gv, volume &
 
   // First, reduce overall grid_volume gv by symmetries:
   if (S.multiplicity() > 1) {
-    bool break_this[3];
-    for (int dd = 0; dd < 3; dd++) {
-      const direction d = (direction)dd;
-      break_this[dd] = false;
-      for (int n = 0; n < S.multiplicity(); n++)
-        if (has_direction(gv.dim, d) && (S.transform(d, n).d != d || S.transform(d, n).flipped)) {
-          if (gv.num_direction(d) & 1 && !break_this[d] && verbosity > 0)
-            master_printf("Padding %s to even number of grid points.\n", direction_name(d));
-          break_this[dd] = true;
-        }
-    }
-    int break_mult = 1;
-    for (int d = 0; d < 3; d++) {
-      if (break_mult == S.multiplicity()) break_this[d] = false;
-      if (break_this[d]) {
-        break_mult *= 2;
-        if (verbosity > 0)
-          master_printf("Halving computational cell along direction %s\n",
-                        direction_name(direction(d)));
-        gv = gv.halve((direction)d);
+    const auto reduced = symmetry_reduced_axes(gv.dim, S);
+    LOOP_OVER_DIRECTIONS(gv.dim, d) {
+      if (!reduced[d]) continue;
+      if (verbosity > 0) {
+        if (gv.num_direction(d) & 1)
+          master_printf("Padding %s to even number of grid points.\n", direction_name(d));
+        master_printf("Halving computational cell along direction %s\n", direction_name(d));
       }
+      gv = gv.halve(d);
     }
     // Before padding, find the corresponding geometric grid_volume.
     v = gv.surroundings();
