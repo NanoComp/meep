@@ -143,10 +143,11 @@ protected:
     curl_plan p;
     p.have_p = fc.have_plus_deriv[c];
     p.have_m = fc.have_minus_deriv[c];
-    p.c_p = fc.plus_component[c];
-    p.c_m = fc.minus_component[c];
-    p.d_p = fc.plus_deriv_direction[c];
-    p.d_m = fc.minus_deriv_direction[c];
+    // figure_out_step_plan sets the other entries only where the have_ flags are set
+    p.c_p = p.have_p ? fc.plus_component[c] : c;
+    p.c_m = p.have_m ? fc.minus_component[c] : c;
+    p.d_p = p.have_p ? fc.plus_deriv_direction[c] : NO_DIRECTION;
+    p.d_m = p.have_m ? fc.minus_deriv_direction[c] : NO_DIRECTION;
     return p;
   }
 };
