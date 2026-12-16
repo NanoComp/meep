@@ -1,8 +1,8 @@
 name: build with CUDA
 
 # Compiles the optional CUDA backend (src/cuda) with MPI and NCCL, without running it:
-# GitHub-hosted runners have no GPU.  The GPU tests are in gpu-tests.yml, for a self-hosted
-# runner with GPUs.
+# GitHub-hosted runners have no GPU.  The GPU tests run in "make check" on a machine with an
+# NVIDIA GPU (python/tests/test_cuda_backend.py, which skips itself without one).
 
 on:
   pull_request:
