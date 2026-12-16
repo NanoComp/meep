@@ -23,7 +23,6 @@ import unittest
 import numpy as np
 import meep as mp
 
-
 # the backend tested: "cuda", or "cuda-single"
 BACKEND = os.environ.get("MEEP_CUDA_TEST_BACKEND", "cuda")
 
