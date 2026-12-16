@@ -48,7 +48,7 @@ static map<string, backend_factory> builtin_backends() {
       {"mock-probes", make_mock_probes_backend},
   };
 #ifdef HAVE_CUDA
-  backends["cuda"] = backends["gpu"] = make_cuda_backend;
+  backends["cuda"] = make_cuda_backend;
 #if MEEP_SINGLE // single-precision fields on the GPU: the same as "cuda" in this build
   backends["cuda-single"] = make_cuda_backend;
 #else
