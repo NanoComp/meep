@@ -25,8 +25,7 @@
 #include "config.h"
 
 #ifdef HAVE_NCCL
-#include <cuda_runtime.h>
-#include <nccl.h>
+#include "cuda_hip.hpp"
 
 namespace meep {
 namespace cuda {

@@ -60,7 +60,7 @@ void cuda_ok(cudaError_t r, const char *what) {
 int release_links(MPI_Comm, int, void *, void *) {
   for (link_entry *e : links()) {
     ncclCommDestroy(e->link.comm);
-    cudaEventDestroy(e->link.order);
+    (void)cudaEventDestroy(e->link.order);
     delete e;
   }
   links().clear();
@@ -100,7 +100,7 @@ nccl_link *shared_nccl_link(const char uuid[16]) {
   if (and_to_all(found < v.size())) return &v[found]->link;
   if (found < v.size()) { // this process alone has it: drop it, without waiting for the others
     ncclCommAbort(v[found]->link.comm);
-    cudaEventDestroy(v[found]->link.order);
+    (void)cudaEventDestroy(v[found]->link.order);
     delete v[found];
     v.erase(v.begin() + found);
   }

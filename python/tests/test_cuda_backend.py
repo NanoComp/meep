@@ -1,6 +1,7 @@
 """Tests for the CUDA backend: GPU timesteps must match the CPU.
 
-Skipped unless the "cuda" backend is registered (configure --with-cuda) and a GPU is visible.
+Skipped unless the "cuda" backend is registered (configure --with-cuda) and a GPU is visible;
+in a HIP build (configure --with-hip) the backend is "hip".
 Every supported configuration is run on the CPU and with backend="cuda" and compared: in double
 precision, fields after the run to 1e-10 of their maximum and fluxes and DFT fields to 1e-9 (the
 GPU kernels round like the host code, so the results are normally identical, and
@@ -8,8 +9,8 @@ MEEP_CUDA_BITWISE=1 requires that), and in single precision all results to 1e-5.
 that the backend does not run yet must fall back to host steps, and abort with
 allow_cpu_fallback=False.
 
-MEEP_CUDA_TEST_BACKEND=cuda-single runs the tests with that backend (single-precision fields on
-the GPU), with the tolerances of a single-precision build.
+MEEP_CUDA_TEST_BACKEND=cuda-single (or hip-single) runs the tests with that backend
+(single-precision fields on the GPU), with the tolerances of a single-precision build.
 
 Under MPI (mpirun -np P, all processes on one GPU or one GPU each) the same tests run with the
 chunks spread over the processes, and test_process_layouts checks that a fixed chunk layout
@@ -23,24 +24,25 @@ import unittest
 import numpy as np
 import meep as mp
 
-# the backend tested: "cuda", or "cuda-single"
-BACKEND = os.environ.get("MEEP_CUDA_TEST_BACKEND", "cuda")
 
-
-def _cuda_available():
+def _available(backend):
     try:
-        sim = mp.Simulation(cell_size=mp.Vector3(1, 1), resolution=4, backend=BACKEND)
+        sim = mp.Simulation(cell_size=mp.Vector3(1, 1), resolution=4, backend=backend)
         sim.init_sim()
         # (in a single-precision build, "cuda-single" is "cuda")
-        return sim.fields.backend_name() in (BACKEND, "cuda")
+        return sim.fields.backend_name() in (backend, backend.replace("-single", ""))
     except Exception:  # not registered (ValueError), or no usable GPU
         return False
 
 
-CUDA = _cuda_available()
+# the backend tested: "cuda" or "cuda-single", or in a HIP build "hip" or "hip-single"
+BACKEND = os.environ.get("MEEP_CUDA_TEST_BACKEND")
+if not BACKEND:
+    BACKEND = "hip" if _available("hip") else "cuda"
+CUDA = _available(BACKEND)
 SINGLE_PROCESS = mp.count_processors() == 1
 # single-precision fields: a single-precision build, or the cuda-single backend
-SINGLE_PRECISION = mp.is_single_precision() or BACKEND == "cuda-single"
+SINGLE_PRECISION = mp.is_single_precision() or BACKEND.endswith("-single")
 # MEEP_CUDA_BITWISE=1: require results identical to the CPU (double precision, kernels built
 # without FMA contraction, which is the default)
 BITWISE = os.environ.get("MEEP_CUDA_BITWISE") == "1" and not SINGLE_PRECISION
@@ -52,7 +54,7 @@ TOL_SINGLE = 1e-5
 
 def _tolerance(key, backend=BACKEND):
     """Largest relative difference from the CPU accepted for result `key` of `backend`."""
-    single = mp.is_single_precision() or backend == "cuda-single"
+    single = mp.is_single_precision() or backend.endswith("-single")
     if single:
         return TOL_SINGLE
     if os.environ.get("MEEP_CUDA_BITWISE") == "1":
@@ -272,7 +274,7 @@ def _scales(ref, backend=BACKEND):
     the largest result of its kind (fields and probes, DFT fields, or fluxes), or to the largest
     field if all results of its kind are zero up to rounding.  (Otherwise the rounding noise of
     the double-precision reference is compared with the noise of single precision.)"""
-    if not (mp.is_single_precision() or backend == "cuda-single"):
+    if not (mp.is_single_precision() or backend.endswith("-single")):
         return {key: 0.0 for key in ref}
 
     def kind(key):
@@ -600,11 +602,9 @@ class TestCudaBackend(unittest.TestCase):
         ("cuda" and "cuda-single" share the communicator)."""
         procs = list(range(mp.count_processors()))
         configs = [dict(real=False), dict(material="lorentzian", sources="volume")]
-        other = (
-            "cuda"
-            if BACKEND == "cuda-single" or mp.is_single_precision()
-            else "cuda-single"
-        )
+        gpu = BACKEND.replace("-single", "")
+        single = BACKEND.endswith("-single") or mp.is_single_precision()
+        other = gpu if single else gpu + "-single"
         backends = [BACKEND, other]
 
         def run(backends):

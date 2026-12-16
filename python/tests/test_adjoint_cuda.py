@@ -1,6 +1,7 @@
 """Adjoint optimizations with the CUDA backend.
 
-Skipped unless the "cuda" backend is registered (configure --with-cuda) and a GPU is visible.
+Skipped unless the "cuda" backend is registered (configure --with-cuda) and a GPU is visible;
+in a HIP build (configure --with-hip) the backend is "hip".
 * The objective and its gradient computed with the forward and adjoint runs on the GPU match
   those of the CPU (with MEEP_CUDA_BITWISE=1 bit for bit, which double precision and kernels
   built without fused multiply-adds give), for objectives of DFT fields and of the LDOS.
@@ -28,16 +29,17 @@ except ImportError:
     import adjoint as mpa
 
 
-def _cuda_available():
+def _available(backend):
     try:
-        sim = mp.Simulation(cell_size=mp.Vector3(1, 1), resolution=4, backend="cuda")
+        sim = mp.Simulation(cell_size=mp.Vector3(1, 1), resolution=4, backend=backend)
         sim.init_sim()
-        return sim.fields.backend_name() == "cuda"
+        return sim.fields.backend_name() == backend
     except Exception:  # not registered (ValueError), or no usable GPU
         return False
 
 
-CUDA = _cuda_available()
+BACKEND = "hip" if _available("hip") else "cuda"
+CUDA = _available(BACKEND)
 SINGLE_PRECISION = mp.is_single_precision()
 BITWISE = os.environ.get("MEEP_CUDA_BITWISE") == "1" and not SINGLE_PRECISION
 
@@ -159,7 +161,7 @@ def _process_gpu_memory_mib():
     return sum(used) if used else None
 
 
-@unittest.skipUnless(CUDA, "the cuda backend is not available")
+@unittest.skipUnless(CUDA, f"the {BACKEND} backend is not available")
 class TestAdjointCuda(unittest.TestCase):
     def setUp(self):
         self.saved = os.environ.pop("MEEP_BACKEND", None)
@@ -172,7 +174,7 @@ class TestAdjointCuda(unittest.TestCase):
         x = _design()
         for objective in ("fourier", "ldos", "eigenmode"):
             f_cpu, g_cpu = _problem("cpu", objective)([x])
-            opt = _problem("cuda", objective)
+            opt = _problem(BACKEND, objective)
             f_gpu, g_gpu = opt([x])
             stats = opt.sim.fields.backend_stats
             self.assertGreater(stats.backend_steps, 0, objective)
@@ -197,7 +199,7 @@ class TestAdjointCuda(unittest.TestCase):
         mp.count_processors() == 1, "device memory is checked in one process"
     )
     def test_device_memory_over_iterations(self):
-        opt = _problem("cuda", "fourier", decay_by=1e-3)
+        opt = _problem(BACKEND, "fourier", decay_by=1e-3)
         x = _design()
         memory = []
         for it in range(50):

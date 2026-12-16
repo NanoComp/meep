@@ -45,10 +45,7 @@
 #ifndef MEEP_CUDA_BACKEND_H
 #define MEEP_CUDA_BACKEND_H
 
-#include <cuda_runtime.h>
-#ifdef HAVE_NCCL
-#include <nccl.h>
-#endif
+#include "cuda_hip.hpp"
 
 #include <complex>
 #include <map>
@@ -111,7 +108,7 @@ public:
     if (n) check(cudaMemcpy(p, h.data(), n * sizeof(T), cudaMemcpyHostToDevice), "cudaMemcpy");
   }
   void reset() {
-    if (p) cudaFree(p);
+    if (p) (void)cudaFree(p);
     p = NULL, n = 0;
   }
   T *data() const { return p; }
@@ -178,7 +175,7 @@ public:
     n = count;
   }
   void reset() {
-    if (p) cudaFreeHost(p);
+    if (p) (void)cudaFreeHost(p);
     p = NULL, n = 0;
   }
   T *data() const { return p; }

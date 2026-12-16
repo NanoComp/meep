@@ -28,7 +28,7 @@
 #ifndef MEEP_CUDA_KERNELS_H
 #define MEEP_CUDA_KERNELS_H
 
-#include <cuda_runtime.h>
+#include "cuda_hip.hpp"
 
 #include <stddef.h>
 
@@ -39,13 +39,19 @@
    namespace meep::cuda.  A double-precision build also compiles every source file of the backend
    a second time with MEEP_CUDA_SINGLE defined (the cuda_single_*.cu files): real is float there,
    in namespace meep::cuda_single, and the backend is "cuda-single".  The host arrays (realnum)
-   and the device DFT accumulators keep the precision of the build. */
+   and the device DFT accumulators keep the precision of the build.  (In a HIP build, the
+   backends are "hip" and "hip-single".) */
+#ifdef HAVE_HIP
+#define MEEP_GPU_NAME "hip"
+#else
+#define MEEP_GPU_NAME "cuda"
+#endif
 #ifdef MEEP_CUDA_SINGLE
 #define MEEP_CUDA_NAMESPACE cuda_single
-#define MEEP_CUDA_BACKEND_NAME "cuda-single"
+#define MEEP_CUDA_BACKEND_NAME MEEP_GPU_NAME "-single"
 #else
 #define MEEP_CUDA_NAMESPACE cuda
-#define MEEP_CUDA_BACKEND_NAME "cuda"
+#define MEEP_CUDA_BACKEND_NAME MEEP_GPU_NAME
 #endif
 
 namespace meep {
