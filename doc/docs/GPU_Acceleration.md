@@ -160,6 +160,11 @@ The GPU pays off most for large simulations. For example, a 3d simulation of 200
 
 -   **Mind the GPU memory.** The backend keeps the fields, the materials, the PML auxiliary fields and the DFT fields on the GPU. In our tests, 50 million voxels with PML fit on a GPU with 40 GB in double precision. If a simulation does not fit, use several GPUs with MPI or single precision (`backend="cuda-single"` halves the GPU memory of the fields).
 
+AMD GPUs (HIP)
+--------------
+
+The same backend can be built with [HIP](https://rocm.docs.amd.com/projects/HIP/en/latest/) for AMD GPUs, by configuring Meep with `--with-hip` instead of `--with-cuda` (see [Build From Source](Build_From_Source.md#cuda)). The backends are then named `"hip"` and `"hip-single"`, and the rest of this page applies to them, with [RCCL](https://github.com/ROCm/rccl) in place of NCCL (`--with-nccl`) and `make HIP_FP_CONTRACT=fast` in place of `make NVCC_FMAD=true`. The environment variables keep their names (`MEEP_CUDA_DEVICE`, `MEEP_CUDA_TRANSPORT` and so on). It has been tested on AMD Instinct MI300X GPUs with ROCm 6.4, where in double precision its results are identical to those of the CPU bit for bit, as with CUDA.
+
 The Backend Interface
 ---------------------
 

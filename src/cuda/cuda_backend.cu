@@ -41,12 +41,6 @@ void check(cudaError_t err, const char *what) {
 
 void internal_error(const char *what) { meep::abort("cuda backend: internal error: %s", what); }
 
-#ifdef HAVE_NCCL
-static void nccl_check(ncclResult_t r, const char *what) {
-  if (r != ncclSuccess) meep::abort("NCCL error in %s: %s", what, ncclGetErrorString(r));
-}
-#endif
-
 /* Collective: choose the transport of boundary messages between processes.  NCCL needs a GPU of
    its own for each process: the processes compare the UUIDs of their GPUs, so that they all
    choose the same transport.  The NCCL communicator is created once per process for each group
@@ -217,8 +211,8 @@ cuda_backend::cuda_backend()
 
 cuda_backend::~cuda_backend() {
   if (device < 0) return;
-  cudaSetDevice(device);
-  cudaStreamSynchronize(stream);
+  (void)cudaSetDevice(device);
+  (void)cudaStreamSynchronize(stream);
   // the plans own device vectors: release them before the device memory of the arrays
   for (int i = 0; i < 2; i++) {
     curls[i] = desc_list<curl_desc>();
@@ -245,30 +239,30 @@ cuda_backend::~cuda_backend() {
   probe_phase.reset();
   probe_out.reset();
   rderiv_scratch.clear();
-  if (fetch_host) cudaFreeHost(fetch_host);
+  if (fetch_host) (void)cudaFreeHost(fetch_host);
   for (mirror_map<real> *m : {&fields_mirror, &structure_mirror})
     for (auto &e : *m)
-      cudaFree(e.second.d);
+      (void)cudaFree(e.second.d);
   for (auto &e : dft_mirror)
-    cudaFree(e.second.d);
+    (void)cudaFree(e.second.d);
   staging.reset();
   for (int r = 0; r < RING; r++) {
-    if (block_host[r]) cudaFreeHost(block_host[r]);
-    if (block_done[r]) cudaEventDestroy(block_done[r]);
+    if (block_host[r]) (void)cudaFreeHost(block_host[r]);
+    if (block_done[r]) (void)cudaEventDestroy(block_done[r]);
   }
   for (int ft = 0; ft < NUM_FIELD_TYPES; ft++)
-    if (receive_done[ft]) cudaEventDestroy(receive_done[ft]);
-  if (finite_flag_dev) cudaFree(finite_flag_dev);
-  if (finite_flag_host) cudaFreeHost(finite_flag_host);
-  if (finite_done) cudaEventDestroy(finite_done);
-  if (rderiv_start) cudaEventDestroy(rderiv_start);
-  if (rderiv_done) cudaEventDestroy(rderiv_done);
-  if (side_stream) cudaStreamDestroy(side_stream);
-  if (gather_done) cudaEventDestroy(gather_done);
-  if (out_done) cudaEventDestroy(out_done);
-  if (in_done) cudaEventDestroy(in_done);
-  if (xstream) cudaStreamDestroy(xstream);
-  if (stream) cudaStreamDestroy(stream);
+    if (receive_done[ft]) (void)cudaEventDestroy(receive_done[ft]);
+  if (finite_flag_dev) (void)cudaFree(finite_flag_dev);
+  if (finite_flag_host) (void)cudaFreeHost(finite_flag_host);
+  if (finite_done) (void)cudaEventDestroy(finite_done);
+  if (rderiv_start) (void)cudaEventDestroy(rderiv_start);
+  if (rderiv_done) (void)cudaEventDestroy(rderiv_done);
+  if (side_stream) (void)cudaStreamDestroy(side_stream);
+  if (gather_done) (void)cudaEventDestroy(gather_done);
+  if (out_done) (void)cudaEventDestroy(out_done);
+  if (in_done) (void)cudaEventDestroy(in_done);
+  if (xstream) (void)cudaStreamDestroy(xstream);
+  if (stream) (void)cudaStreamDestroy(stream);
 }
 
 void cuda_backend::attach(fields &f) {
@@ -359,7 +353,9 @@ real *cuda_backend::dev_point(const realnum *p) const {
    there (in our tests twice as fast as converting on the host), in pieces of at most STAGE
    values, and the buffer is freed after each upload or download.  After a download the host
    holds the device values widened to realnum. */
+#ifdef MEEP_CUDA_SINGLE
 static const size_t STAGE = size_t(1) << 23;
+#endif
 
 void cuda_backend::to_device(real *d, const realnum *h, size_t n) {
 #ifdef MEEP_CUDA_SINGLE

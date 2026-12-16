@@ -47,12 +47,17 @@ static map<string, backend_factory> builtin_backends() {
       {"mock", make_mock_backend},
       {"mock-probes", make_mock_probes_backend},
   };
-#ifdef HAVE_CUDA
-  backends["cuda"] = make_cuda_backend;
-#if MEEP_SINGLE // single-precision fields on the GPU: the same as "cuda" in this build
-  backends["cuda-single"] = make_cuda_backend;
+#ifdef HAVE_CUDA // the GPU backend of src/cuda, built with CUDA or (HAVE_HIP) with HIP
+#ifdef HAVE_HIP
+  const string gpu = "hip";
 #else
-  backends["cuda-single"] = make_cuda_single_backend;
+  const string gpu = "cuda";
+#endif
+  backends[gpu] = make_cuda_backend;
+#if MEEP_SINGLE // single-precision fields on the GPU: the same as gpu in this build
+  backends[gpu + "-single"] = make_cuda_backend;
+#else
+  backends[gpu + "-single"] = make_cuda_single_backend;
 #endif
 #endif
   return backends;
