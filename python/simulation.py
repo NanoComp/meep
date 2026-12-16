@@ -1334,8 +1334,8 @@ class Simulation:
         split_chunks_evenly: bool = True,
         chunk_layout=None,
         collect_stats: bool = False,
-        backend: Optional[str] = None,
-        allow_cpu_fallback: Optional[bool] = None,
+        backend: str | None = None,
+        allow_cpu_fallback: bool | None = None,
     ):
         """
         All `Simulation` attributes are described in further detail below. In brackets
