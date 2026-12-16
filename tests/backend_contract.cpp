@@ -169,7 +169,7 @@ int main(int argc, char **argv) {
     f.use_backend("mock");
     f.add_point_source(Ez, 0.25, 0.5, 0.0, 4.0, vec(-1.0, 0.0));
     const backend_epochs e0 = f.epochs;
-    f.add_dft_flux_plane(volume(vec(1.0, -1.0), vec(1.0, 1.0)), 0.2, 0.3, 3);
+    dft_flux flux = f.add_dft_flux_plane(volume(vec(1.0, -1.0), vec(1.0, 1.0)), 0.2, 0.3, 3);
     f.run_steps(5);
     f.remove_sources();
     f.add_point_source(Hz, 0.25, 0.5, 0.0, 4.0, vec(1.0, 0.5));
@@ -179,6 +179,7 @@ int main(int argc, char **argv) {
     check(f.epochs.sources > e0.sources && f.epochs.dfts > e0.dfts && f.epochs.layout > e0.layout,
           "epochs change with sources, DFT monitors and layout");
     check(same_epochs_everywhere(f.epochs), "epochs are equal on every process");
+    flux.remove(); // clear_dft_monitors detaches the chunks without freeing them
   }
 
   { // solve_cw runs on the host with a backend attached
