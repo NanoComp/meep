@@ -639,8 +639,11 @@ void epsilon_material_grid(material_data *md, double u) {
   mm->D_conductivity_diag.y += fake_damping;
   mm->D_conductivity_diag.z += fake_damping;
 
-  // set the trivial flag
-  if (md->damping != 0) md->trivial = false;
+  // Check both endpoints since the conductivity can vanish at the current weight
+  // while its derivative still contributes to the material gradient.
+  if (md->damping != 0 || !vector3_equal(m1->D_conductivity_diag, zero_vec) ||
+      !vector3_equal(m2->D_conductivity_diag, zero_vec))
+    md->trivial = false;
 }
 
 // return material of the point p from the file (assumed already read)
