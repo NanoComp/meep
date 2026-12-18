@@ -69,6 +69,9 @@ jobs:
         wget -q -O - https://repo.radeon.com/rocm/rocm.gpg.key | gpg --dearmor | sudo tee /etc/apt/keyrings/rocm.gpg > /dev/null
         echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/rocm.gpg] https://repo.radeon.com/rocm/apt/7.2.4 noble main" \
           | sudo tee /etc/apt/sources.list.d/rocm.list
+        # prefer AMD's packages to Ubuntu's older ROCm packages of the same names (such as hipcc)
+        printf 'Package: *\nPin: release o=repo.radeon.com\nPin-Priority: 600\n' \
+          | sudo tee /etc/apt/preferences.d/rocm-pin-600
         sudo apt-get -y update
         sudo apt-get -y install hipcc hip-dev hip-runtime-amd rocm-device-libs rccl-dev
 
