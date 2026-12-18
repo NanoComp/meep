@@ -143,6 +143,43 @@ class TestModeCoeffs(unittest.TestCase):
 
         return sim, res
 
+    def test_backward_power_subpixel(self):
+        """Moving a monitor through a plane wave should preserve its power (#3162)."""
+        resolution = 20
+        frequency = 1.5
+        span = mp.Vector3(y=1)
+        sim = mp.Simulation(
+            cell_size=mp.Vector3(5, 1),
+            resolution=resolution,
+            boundary_layers=[mp.PML(1, direction=mp.X)],
+            k_point=mp.Vector3(),
+            sources=[
+                mp.Source(
+                    mp.GaussianSource(frequency, fwidth=0.5),
+                    component=mp.Ez,
+                    center=mp.Vector3(),
+                    size=span,
+                )
+            ],
+        )
+        monitors = [
+            sim.add_mode_monitor(
+                frequency,
+                0,
+                1,
+                mp.ModeRegion(center=mp.Vector3(-1 + offset / resolution), size=span),
+            )
+            for offset in (0, 0.25, 0.5)
+        ]
+        sim.run(until_after_sources=10)
+
+        powers = []
+        for monitor in monitors:
+            result = sim.get_eigenmode_coefficients(monitor, [1], eig_parity=mp.ODD_Z)
+            powers.append(abs(result.alpha[0, 0, 1]) ** 2)
+        self.assertGreater(powers[-1], 0)
+        np.testing.assert_allclose(powers, powers[-1], rtol=1e-3)
+
     def test_modes(self):
         self.run_mode_coeffs(1, None)
         sim, res = self.run_mode_coeffs(2, None)
