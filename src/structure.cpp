@@ -15,7 +15,7 @@
 %  Inc., 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
 */
 
-#include <memory>
+#include <algorithm>
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
@@ -386,12 +386,58 @@ void structure::set_materials(material_function &mat, bool use_anisotropic_avera
   }
 }
 
+// A corner on a mirror plane can give the smoothing routine two equally
+// close faces. Choosing either normal breaks reflection symmetry: tensor
+// entries with exactly one normal index must vanish on the plane.
+static void enforce_mirror_symmetry(structure_chunk &chunk, component c, const symmetry &S) {
+  const grid_volume &gv = chunk.gv;
+  for (int n = 1; n < S.multiplicity(); ++n) {
+    // Only a mirror changes exactly one basis direction.
+    direction normal = NO_DIRECTION;
+    int changes = 0;
+    FOR_DIRECTIONS(d) {
+      const signed_direction sd = S.transform(d, n);
+      if (sd.d != d || sd.flipped) {
+        normal = d;
+        ++changes;
+      }
+    }
+    if (changes != 1 || !has_direction(gv.dim, normal)) continue;
+
+    // Electric off-diagonal entries share the unshifted grid point, even
+    // though each row is stored at a different Yee component offset.
+    ivec lo = gv.little_corner(), hi = gv.big_corner();
+    const int plane = S.i_symmetry_point.in_direction(normal);
+    if (plane < lo.in_direction(normal) || plane > hi.in_direction(normal)) continue;
+    lo.set_direction(normal, plane);
+    hi.set_direction(normal, plane);
+    FOR_DIRECTIONS(d) {
+      if ((component_direction(c) == normal) == (d == normal)) continue;
+      realnum *&row = chunk.chi1inv[c][d];
+      if (!row) continue;
+      bool changed = false;
+      LOOP_OVER_IVECS(gv, lo, hi, i) {
+        changed |= row[i] != 0;
+        row[i] = 0;
+      }
+      // The plane may have contained the only nonzero entries.
+      if (changed && std::all_of(row, row + gv.ntot(), [](realnum x) { return x == 0; })) {
+        delete[] row;
+        row = nullptr;
+        chunk.trivial_chi1inv[c][d] = true;
+      }
+    }
+  }
+}
+
 void structure::set_chi1inv(component c, material_function &eps, bool use_anisotropic_averaging,
                             double tol, int maxeval) {
   changing_chunks();
   for (int i = 0; i < num_chunks; i++)
-    if (chunks[i]->is_mine())
+    if (chunks[i]->is_mine()) {
       chunks[i]->set_chi1inv(c, eps, use_anisotropic_averaging, tol, maxeval);
+      if (use_anisotropic_averaging && is_electric(c)) enforce_mirror_symmetry(*chunks[i], c, S);
+    }
 }
 
 void structure::set_epsilon(material_function &eps, bool use_anisotropic_averaging, double tol,
