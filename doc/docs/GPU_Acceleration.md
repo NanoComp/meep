@@ -174,5 +174,4 @@ MEEP_BACKEND=mock MEEP_BACKEND_END_SYNC=0 make check
 Other tests of backends:
 
 -   [tests/backend_contract.cpp](https://github.com/NanoComp/meep/blob/master/tests/backend_contract.cpp) checks that every registered backend reproduces CPU runs bit for bit, including attaching and detaching in the middle of a run, probes, copies of the fields and epochs under MPI.
--   [tests/bitwise](https://github.com/NanoComp/meep/tree/master/tests/bitwise) compares the raw simulation state over a matrix of configurations bit for bit, between two git revisions or with and without a backend.
 -   `MEEP_BACKEND=cuda make check` runs the Python tests on the GPU, and [python/tests/test_cuda_backend.py](https://github.com/NanoComp/meep/blob/master/python/tests/test_cuda_backend.py) compares GPU and CPU runs directly (with `MEEP_CUDA_TEST_BACKEND=cuda-single`, the runs of the `"cuda-single"` backend, to single-precision tolerances).
