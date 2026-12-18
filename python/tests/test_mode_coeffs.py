@@ -166,23 +166,51 @@ class TestModeCoeffs(unittest.TestCase):
                 )
             ],
         )
-        monitors = [
-            sim.add_mode_monitor(
-                frequency,
-                0,
-                1,
-                mp.ModeRegion(center=mp.Vector3(-1 + offset / resolution), size=span),
-            )
-            for offset in (0, 0.25, 0.5)
-        ]
+        # The sheet source launches equal waves toward both sides of the cell.
+        distances = 1 - np.array([0, 0.25, 0.5]) / resolution
+        monitors = {
+            sign: [
+                sim.add_mode_monitor(
+                    frequency,
+                    0,
+                    1,
+                    mp.ModeRegion(center=mp.Vector3(sign * distance), size=span),
+                )
+                for distance in distances
+            ]
+            for sign in (1, -1)
+        }
         sim.run(until_after_sources=10)
 
-        powers = []
-        for monitor in monitors:
-            result = sim.get_eigenmode_coefficients(monitor, [1], eig_parity=mp.ODD_Z)
-            powers.append(abs(result.alpha[0, 0, 1]) ** 2)
-        self.assertGreater(powers[-1], 0)
-        np.testing.assert_allclose(powers, powers[-1], rtol=1e-3)
+        # Solving directly for -k gives an independent backward power reference.
+        reference = sim.get_eigenmode_coefficients(
+            monitors[-1][0],
+            [1],
+            eig_parity=mp.ODD_Z,
+            kpoint_func=lambda f, band: mp.Vector3(-f),
+        )
+        reference_power = abs(reference.alpha[0, 0, 1]) ** 2
+        self.assertGreater(reference_power, 0)
+
+        # Use the numerical dispersion relation for axial propagation in vacuum.
+        dt = sim.fields.dt
+        courant = resolution * dt
+        k = 2 * resolution * np.arcsin(np.sin(np.pi * frequency * dt) / courant)
+        phase = np.exp(1j * k * (distances - distances[0]))
+        for index, sign in enumerate((1, -1)):
+            with self.subTest(sign=sign):
+                coefficients = []
+                for monitor in monitors[sign]:
+                    result = sim.get_eigenmode_coefficients(
+                        monitor, [1], eig_parity=mp.ODD_Z
+                    )
+                    coefficients.append(result.alpha[0, 0, index])
+                np.testing.assert_allclose(
+                    np.abs(coefficients) ** 2, reference_power, rtol=1e-3
+                )
+                np.testing.assert_allclose(
+                    coefficients, coefficients[0] * phase, rtol=1e-3
+                )
 
     def test_modes(self):
         self.run_mode_coeffs(1, None)
