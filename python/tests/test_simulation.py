@@ -40,6 +40,19 @@ class TestVolume(unittest.TestCase):
         self.assertEqual(volume.center, mp.Vector3(1, 3, 7))
         self.assertEqual(volume.size, mp.Vector3(6, 4, 8))
 
+    def test_vertices_precedence(self):
+        center = mp.Vector3(1, 2)
+        size = mp.Vector3(4, 6)
+        point = mp.Vector3(-3, 5)
+
+        volume = mp.Volume(center=center, size=size, vertices=[point])
+        self.assertEqual(volume.center, point)
+        self.assertEqual(volume.size, mp.Vector3())
+
+        volume = mp.Volume(center=center, size=size, vertices=[])
+        self.assertEqual(volume.center, center)
+        self.assertEqual(volume.size, size)
+
     def test_vertices_round_trip(self):
         sizes = [mp.Vector3(), mp.Vector3(2), mp.Vector3(2, 4), mp.Vector3(2, 4, 6)]
         for size in sizes:
