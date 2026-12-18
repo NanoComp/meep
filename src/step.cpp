@@ -32,7 +32,9 @@ using namespace std;
 
 namespace meep {
 
-void fields::step() {
+void fields::step() { run_steps(1); }
+
+void fields::cpu_step() {
   // however many times the fields have been synched, we want to restore now
   int save_synchronized_magnetic_fields = synchronized_magnetic_fields;
   if (synchronized_magnetic_fields) {

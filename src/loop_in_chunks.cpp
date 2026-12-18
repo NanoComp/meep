@@ -337,6 +337,7 @@ void compute_boundary_weights(grid_volume gv, const volume &where, ivec &is, ive
 
 void fields::loop_in_chunks(field_chunkloop chunkloop, void *chunkloop_data, const volume &where,
                             component cgrid, bool use_symmetry, bool snap_empty_dimensions) {
+  host_read(BACKEND_FIELDS); // chunkloops read field arrays (integrate, get_array, output_hdf5)
   if (coordinate_mismatch(gv.dim, cgrid))
     meep::abort("Invalid fields::loop_in_chunks grid type %s for dimensions %s\n",
                 component_name(cgrid), dimension_name(gv.dim));

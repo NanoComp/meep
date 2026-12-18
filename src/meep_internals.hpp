@@ -103,6 +103,45 @@ private:
   std::vector<std::complex<double> > amp; // amplitudes
 };
 
+/* The internal data of the polarization of a lorentzian_susceptibility (susceptibility.cpp):
+   P and its value at the previous timestep, P_prev, for each component and real/imaginary part
+   that needs a polarization (NULL otherwise), ntot points each, in one allocation. */
+typedef struct {
+  size_t sz_data;
+  size_t ntot;
+  realnum *P[NUM_FIELD_COMPONENTS][2];
+  realnum *P_prev[NUM_FIELD_COMPONENTS][2];
+  realnum data[1];
+} lorentzian_data;
+
+/* The internal data of the polarization of a gyrotropic_susceptibility (susceptibility.cpp):
+   for each component and real/imaginary part that needs a polarization, the three components
+   P[c][cmp][X..Z] of P at the points of c and their values at the previous timestep, ntot
+   points each, in one allocation. */
+typedef struct {
+  size_t sz_data;
+  size_t ntot;
+  realnum *P[NUM_FIELD_COMPONENTS][2][3];
+  realnum *P_prev[NUM_FIELD_COMPONENTS][2][3];
+  realnum data[1];
+} gyrotropy_data;
+
+/* The internal data of the polarization of a multilevel_susceptibility (multilevel-atom.cpp):
+   inv(1 + Gamma * dt / 2), the polarization P[c][cmp][transition] (and P_prev) of each
+   transition at the points of c, and the populations N[i * L + level] at every point, in one
+   allocation. */
+typedef realnum *realnumP;
+typedef struct {
+  size_t sz_data;
+  size_t ntot;
+  realnum *GammaInv;                    // inv(1 + Gamma * dt / 2)
+  realnumP *P[NUM_FIELD_COMPONENTS][2]; // P[c][cmp][transition][i]
+  realnumP *P_prev[NUM_FIELD_COMPONENTS][2];
+  realnum *N;    // ntot x L array of centered grid populations N[i*L + level]
+  realnum *Ntmp; // temporary length L array of levels, used in updating
+  realnum data[1];
+} multilevel_data;
+
 const int num_bandpts = 32;
 
 symmetry r_to_minus_r_symmetry(int m);

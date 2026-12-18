@@ -106,9 +106,7 @@ public:
 
   void send_real_async(const void *buf, size_t count, int dest, int tag) override {
 #ifdef HAVE_MPI
-    reqs.emplace_back();
-    callbacks.push_back(/*no-op*/ []{});
-    MPI_Isend(buf, static_cast<int>(count), MPI_REALNUM, dest, tag, mycomm, &reqs.back());
+    send_async(buf, count, MPI_REALNUM, dest, tag);
 #else
     (void)buf;
     (void)count;
@@ -120,9 +118,31 @@ public:
   void receive_real_async(void *buf, size_t count, int source, int tag,
                           const receive_callback &cb) override {
 #ifdef HAVE_MPI
-    reqs.emplace_back();
-    callbacks.push_back(cb);
-    MPI_Irecv(buf, static_cast<int>(count), MPI_REALNUM, source, tag, mycomm, &reqs.back());
+    receive_async(buf, count, MPI_REALNUM, source, tag, cb);
+#else
+    (void)buf;
+    (void)count;
+    (void)source;
+    (void)tag;
+    (void)cb;
+#endif
+  }
+
+  void send_float_async(const float *buf, size_t count, int dest, int tag) override {
+#ifdef HAVE_MPI
+    send_async(buf, count, MPI_FLOAT, dest, tag);
+#else
+    (void)buf;
+    (void)count;
+    (void)dest;
+    (void)tag;
+#endif
+  }
+
+  void receive_float_async(float *buf, size_t count, int source, int tag,
+                           const receive_callback &cb) override {
+#ifdef HAVE_MPI
+    receive_async(buf, count, MPI_FLOAT, source, tag, cb);
 #else
     (void)buf;
     (void)count;
@@ -138,6 +158,17 @@ public:
 
 private:
 #ifdef HAVE_MPI
+  void send_async(const void *buf, size_t count, MPI_Datatype type, int dest, int tag) {
+    reqs.emplace_back();
+    callbacks.push_back(/*no-op*/ [](){});
+    MPI_Isend(buf, static_cast<int>(count), type, dest, tag, mycomm, &reqs.back());
+  }
+  void receive_async(void *buf, size_t count, MPI_Datatype type, int source, int tag,
+                     const receive_callback &cb) {
+    reqs.emplace_back();
+    callbacks.push_back(cb);
+    MPI_Irecv(buf, static_cast<int>(count), type, source, tag, mycomm, &reqs.back());
+  }
   std::vector<MPI_Request> reqs;
 #endif
   std::vector<receive_callback> callbacks;

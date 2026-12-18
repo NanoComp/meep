@@ -202,6 +202,19 @@ bool fields::solve_cw(double tol, int maxiters, complex<double> frequency, int L
   if (is_real) meep::abort("solve_cw is incompatible with use_real_fields()");
   if (L < 1) meep::abort("solve_cw called with L = %d < 1", L);
 
+  // the solve runs on the host arrays even if a backend is attached
+  struct backend_suspension {
+    fields &f;
+    explicit backend_suspension(fields &f_) : f(f_) {
+      f.host_read(BACKEND_ALL);
+      f.backend_suspended = true;
+    }
+    ~backend_suspension() {
+      f.backend_suspended = false;
+      f.host_write(BACKEND_ALL);
+    }
+  } suspension(*this);
+
   solve_cw_guard guard(*this, 2 * pi * frequency);
 
   step(); // step once to make sure everything is allocated

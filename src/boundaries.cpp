@@ -189,6 +189,7 @@ void fields::connect_chunks() {
     connect_the_chunks();
     finished_working();
     chunk_connections_valid = true;
+    epochs.layout++; // every process reconnects together (see sync_chunk_connections)
   }
 }
 

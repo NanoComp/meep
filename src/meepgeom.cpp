@@ -3047,6 +3047,10 @@ void material_grids_addgradient(double *v, size_t ng, size_t nf,
                                 std::vector<meep::dft_fields *> fields_f, double *frequencies,
                                 double scalegrad, meep::grid_volume &gv, geom_epsilon *geps,
                                 double du) {
+  for (meep::dft_fields *df : fields_a)
+    meep::dft_chunks_host_read(df->chunks);
+  for (meep::dft_fields *df : fields_f)
+    meep::dft_chunks_host_read(df->chunks);
   /* ------------------------------------------------------------ */
   // initialize local gradient array
   /* ------------------------------------------------------------ */

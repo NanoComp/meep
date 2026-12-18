@@ -29,6 +29,23 @@ using namespace std;
 
 namespace meep {
 
+// the fields object that owns a list of dft chunks (NULL if empty, or if it outlived its fields)
+static fields *dft_owner(const dft_chunk *dc) {
+  for (; dc; dc = dc->next_in_dft)
+    if (dc->fc && dc->fc->owner) return dc->fc->owner;
+  return NULL;
+}
+
+void dft_chunks_host_read(const dft_chunk *dc) {
+  const fields *f = dft_owner(dc);
+  if (f) f->host_read(BACKEND_DFT);
+}
+
+void dft_chunks_host_write(dft_chunk *dc) {
+  fields *f = dft_owner(dc);
+  if (f) f->host_write(BACKEND_DFT);
+}
+
 std::vector<double> linspace(double freq_min, double freq_max, size_t Nfreq) {
   double dfreq = Nfreq <= 1 ? 0.0 : (freq_max - freq_min) / (Nfreq - 1);
   std::vector<double> freq(Nfreq);
@@ -192,6 +209,10 @@ dft_chunk *fields::add_dft(component c, const volume &where, const double *freq,
     meep::abort("include_dV_and_interp_weights must be true for sqrt_dV_and_interp_weights=true in "
                 "add_dft");
 
+  // the existing chunks are current on the host before the list changes, so that the host and
+  // the backend agree on which arrays a download covers; all are uploaded before the next step
+  host_read(BACKEND_DFT);
+
   dft_chunk_data data;
   data.persist = persist;
   data.c = c;
@@ -234,6 +255,7 @@ dft_chunk *fields::add_dft(component c, const volume &where, const double *freq,
   LOOP_OVER_DIRECTIONS(where.dim, d) { data.empty_dim[d] = where.in_direction(d) == 0; }
   data.dft_chunks = chunk_next;
   loop_in_chunks(add_dft_chunkloop, (void *)&data, where, use_centered_grid ? Centered : c);
+  epochs.dfts++;
 
   return data.dft_chunks;
 }
@@ -315,6 +337,7 @@ void dft_chunk::update_dft(double time) {
    to check whether the simulation is finished (whether all relevant fields have decayed).
    (Collective operation.) */
 double fields::dft_norm() {
+  host_read(BACKEND_DFT);
   am_now_working_on(Other);
   double sum = 0.0;
   for (int i = 0; i < num_chunks; i++)
@@ -404,14 +427,18 @@ double dft_chunk::maxomega() const {
 }
 
 void dft_chunk::scale_dft(complex<double> scale) {
+  dft_chunks_host_read(this);
   for (size_t i = 0; i < N * omega.size(); ++i)
     dft[i] *= scale;
   if (next_in_dft) next_in_dft->scale_dft(scale);
+  dft_chunks_host_write(this);
 }
 
 void dft_chunk::operator-=(const dft_chunk &chunk) {
   if (c != chunk.c || N * omega.size() != chunk.N * chunk.omega.size())
     meep::abort("Mismatched chunks in dft_chunk::operator-=");
+  dft_chunks_host_read(this);
+  dft_chunks_host_read(&chunk);
 
   for (size_t i = 0; i < N * omega.size(); ++i)
     dft[i] -= chunk.dft[i];
@@ -420,6 +447,7 @@ void dft_chunk::operator-=(const dft_chunk &chunk) {
     if (!chunk.next_in_dft) meep::abort("Mismatched chunk lists in dft_chunk::operator-=");
     *next_in_dft -= *chunk.next_in_dft;
   }
+  dft_chunks_host_write(this);
 }
 
 size_t my_dft_chunks_Ntotal(dft_chunk *dft_chunks, size_t *my_start) {
@@ -448,6 +476,7 @@ size_t dft_chunks_Ntotal(dft_chunk *dft_chunks, size_t *my_start, bool single_pa
 // Note: the file must have been created in parallel mode, typically via fields::open_h5file.
 void save_dft_hdf5(dft_chunk *dft_chunks, const char *name, h5file *file, const char *dprefix,
                    bool single_parallel_file) {
+  dft_chunks_host_read(dft_chunks);
   size_t istart;
   size_t n = dft_chunks_Ntotal(dft_chunks, &istart, single_parallel_file);
 
@@ -473,6 +502,7 @@ void save_dft_hdf5(dft_chunk *dft_chunks, component c, h5file *file, const char 
 
 void load_dft_hdf5(dft_chunk *dft_chunks, const char *name, h5file *file, const char *dprefix,
                    bool single_parallel_file) {
+  dft_chunks_host_read(dft_chunks); // the other monitors keep their device values
   size_t istart;
   size_t n = dft_chunks_Ntotal(dft_chunks, &istart, single_parallel_file);
 
@@ -493,6 +523,7 @@ void load_dft_hdf5(dft_chunk *dft_chunks, const char *name, h5file *file, const 
     file->read_chunk(1, &istart, &Nchunk, (realnum *)cur->dft);
     istart += Nchunk;
   }
+  dft_chunks_host_write(dft_chunks);
 }
 
 void load_dft_hdf5(dft_chunk *dft_chunks, component c, h5file *file, const char *dprefix,
@@ -544,6 +575,8 @@ dft_flux::dft_flux(const dft_flux &f) : where(f.where) {
 dft_flux::~dft_flux() { invalidate_eigenmode_cache(); }
 
 double *dft_flux::flux() {
+  dft_chunks_host_read(E);
+  dft_chunks_host_read(H);
   const size_t Nfreq = freq.size();
   double *F = new double[Nfreq];
   for (size_t i = 0; i < Nfreq; ++i)
@@ -560,6 +593,8 @@ double *dft_flux::flux() {
 }
 
 std::vector<std::complex<double> > dft_flux::complexflux() {
+  dft_chunks_host_read(E);
+  dft_chunks_host_read(H);
   const size_t Nfreq = freq.size();
   std::vector<std::complex<double> > F(Nfreq);
   for (size_t i = 0; i < Nfreq; ++i)
@@ -683,6 +718,8 @@ dft_energy::dft_energy(const dft_energy &f) : where(f.where) {
 }
 
 double *dft_energy::electric() {
+  dft_chunks_host_read(E);
+  dft_chunks_host_read(D);
   const size_t Nfreq = freq.size();
   double *F = new double[Nfreq];
   for (size_t i = 0; i < Nfreq; ++i)
@@ -699,6 +736,8 @@ double *dft_energy::electric() {
 }
 
 double *dft_energy::magnetic() {
+  dft_chunks_host_read(H);
+  dft_chunks_host_read(B);
   const size_t Nfreq = freq.size();
   double *F = new double[Nfreq];
   for (size_t i = 0; i < Nfreq; ++i)
@@ -1167,6 +1206,8 @@ complex<double> fields::process_dft_component(dft_chunk **chunklists, int num_ch
                                               void *mode1_data, void *mode2_data,
                                               component c_conjugate, bool *first_component,
                                               bool retain_interp_weights) {
+  for (int nc = 0; nc < num_chunklists; nc++)
+    dft_chunks_host_read(chunklists[nc]);
 
   /***************************************************************/
   /***************************************************************/
@@ -1490,8 +1531,12 @@ delete the underlying dft_chunks! (useful for
 adjoint calculations, where we want to keep
 the chunk data around) */
 void fields::clear_dft_monitors() {
+  // the detached chunks keep their data (adjoint gradients use the forward run's), which the
+  // backend no longer updates or downloads: make it current first
+  host_read(BACKEND_DFT);
   for (int i = 0; i < num_chunks; i++)
     if (chunks[i]->is_mine() && chunks[i]->dft_chunks) chunks[i]->dft_chunks = NULL;
+  epochs.dfts++;
 }
 
 // return the size of the dft monitor

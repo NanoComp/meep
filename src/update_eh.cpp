@@ -28,9 +28,30 @@ namespace meep {
 void fields::update_eh(field_type ft, bool skip_w_components) {
   if (ft != E_stuff && ft != H_stuff) meep::abort("update_eh only works with E/H");
 
-  // split the chunks' volume into subdomains for tiled execution of update_eh loop
+  if (changed_materials) prepare_eh_tiling(ft);
+
   for (int i = 0; i < num_chunks; i++)
-    if (chunks[i]->is_mine() && changed_materials) {
+    if (chunks[i]->is_mine())
+      if (chunks[i]->update_eh(ft, skip_w_components)) {
+        chunk_connections_valid = false; // E/H allocated - reconnect chunks
+        assert(changed_materials);
+      }
+}
+
+void fields::prepare_update_eh(field_type ft) {
+  prepare_eh_tiling(ft);
+  for (int i = 0; i < num_chunks; i++)
+    if (chunks[i]->is_mine())
+      if (chunks[i]->prepare_update_eh(ft)) {
+        chunk_connections_valid = false;
+        assert(changed_materials);
+      }
+}
+
+// split the chunks' volume into subdomains for tiled execution of update_eh loop
+void fields::prepare_eh_tiling(field_type ft) {
+  for (int i = 0; i < num_chunks; i++)
+    if (chunks[i]->is_mine()) {
       bool is_aniso = false;
       FOR_FT_COMPONENTS(ft, cc) {
         const direction d_c = component_direction(cc);
@@ -48,13 +69,6 @@ void fields::update_eh(field_type ft, bool skip_w_components) {
       }
       else { chunks[i]->gvs_eh[ft].push_back(chunks[i]->gv); }
     }
-
-  for (int i = 0; i < num_chunks; i++)
-    if (chunks[i]->is_mine())
-      if (chunks[i]->update_eh(ft, skip_w_components)) {
-        chunk_connections_valid = false; // E/H allocated - reconnect chunks
-        assert(changed_materials);
-      }
 }
 
 bool fields_chunk::needs_W_prev(component c) const {
@@ -63,7 +77,11 @@ bool fields_chunk::needs_W_prev(component c) const {
   return false;
 }
 
-bool fields_chunk::update_eh(field_type ft, bool skip_w_components) {
+/* Allocate (or free) the arrays that update_eh(ft) needs: f_minus_p where polarizations or
+   integrated sources need D - P, E (H) separate from D (B) where they differ, and the PML
+   auxiliary f_w and f_w_prev.  Returns true if arrays were allocated that are communicated
+   between chunks, in which case the chunks must be reconnected. */
+bool fields_chunk::prepare_update_eh(field_type ft) {
   field_type ft2 = ft == E_stuff ? D_stuff : B_stuff; // for sources etc.
   bool allocated_eh = false;
 
@@ -95,6 +113,45 @@ bool fields_chunk::update_eh(field_type ft, bool skip_w_components) {
       }
     }
   }
+  bool have_f_minus_p = false;
+  FOR_FT_COMPONENTS(ft2, dc) {
+    if (f_minus_p[dc][0]) {
+      have_f_minus_p = true;
+      break;
+    }
+  }
+
+  DOCMP FOR_FT_COMPONENTS(ft, ec) {
+    if (f[ec][cmp]) {
+      component dc = field_type_component(ft2, ec);
+      const direction d_ec = component_direction(ec);
+      const direction dsigw = s->sigsize[d_ec] > 1 ? d_ec : NO_DIRECTION;
+
+      // lazily allocate any E/H fields that are needed (H==B initially)
+      if (f[ec][cmp] == f[dc][cmp] &&
+          (s->chi1inv[ec][d_ec] || have_f_minus_p || dsigw != NO_DIRECTION)) {
+        f[ec][cmp] = new realnum[gv.ntot()];
+        memcpy(f[ec][cmp], f[dc][cmp], gv.ntot() * sizeof(realnum));
+        allocated_eh = true;
+      }
+
+      // lazily allocate W auxiliary field
+      if (!f_w[ec][cmp] && dsigw != NO_DIRECTION) {
+        f_w[ec][cmp] = new realnum[gv.ntot()];
+        memcpy(f_w[ec][cmp], f[ec][cmp], gv.ntot() * sizeof(realnum));
+        if (needs_W_notowned(ec)) allocated_eh = true; // communication needed
+      }
+
+      if (needs_W_prev(ec) && !f_w_prev[ec][cmp]) f_w_prev[ec][cmp] = new realnum[gv.ntot()];
+    }
+  }
+  return allocated_eh;
+}
+
+bool fields_chunk::update_eh(field_type ft, bool skip_w_components) {
+  field_type ft2 = ft == E_stuff ? D_stuff : B_stuff; // for sources etc.
+  const bool allocated_eh = prepare_update_eh(ft);
+
   bool have_f_minus_p = false;
   FOR_FT_COMPONENTS(ft2, dc) {
     if (f_minus_p[dc][0]) {
@@ -162,30 +219,13 @@ bool fields_chunk::update_eh(field_type ft, bool skip_w_components) {
         direction dsigw0 = d_ec;
         direction dsigw = s->sigsize[dsigw0] > 1 ? dsigw0 : NO_DIRECTION;
 
-        // lazily allocate any E/H fields that are needed (H==B initially)
-        if (i == 0 && f[ec][cmp] == f[dc][cmp] &&
-            (s->chi1inv[ec][d_ec] || have_f_minus_p || dsigw != NO_DIRECTION)) {
-          f[ec][cmp] = new realnum[gv.ntot()];
-          memcpy(f[ec][cmp], f[dc][cmp], gv.ntot() * sizeof(realnum));
-          allocated_eh = true;
-        }
-
-        // lazily allocate W auxiliary field
-        if (i == 0 && !f_w[ec][cmp] && dsigw != NO_DIRECTION) {
-          f_w[ec][cmp] = new realnum[gv.ntot()];
-          memcpy(f_w[ec][cmp], f[ec][cmp], gv.ntot() * sizeof(realnum));
-          if (needs_W_notowned(ec)) allocated_eh = true; // communication needed
-        }
-
         // for solve_cw, when W exists we get W and E from special variables
         if (f_w[ec][cmp] && skip_w_components) continue;
 
         // save W field from this timestep in f_w_prev if needed by pols
-        if (i == 0 && needs_W_prev(ec)) {
-          if (!f_w_prev[ec][cmp]) f_w_prev[ec][cmp] = new realnum[gv.ntot()];
+        if (i == 0 && needs_W_prev(ec))
           memcpy(f_w_prev[ec][cmp], f_w[ec][cmp] ? f_w[ec][cmp] : f[ec][cmp],
                  sizeof(realnum) * gv.ntot());
-        }
 
         if (f[ec][cmp] != f[dc][cmp]) {
           STEP_UPDATE_EDHB(f[ec][cmp], ec, gv, gvs_eh[ft][i].little_owned_corner0(ec),

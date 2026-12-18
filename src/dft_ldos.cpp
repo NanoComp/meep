@@ -104,46 +104,35 @@ void dft_ldos::update(fields &f) {
   // ...don't worry about the tiny inefficiency of recomputing this repeatedly
   Jsum = 0.0;
 
+  std::vector<ptrdiff_t> idx;
+  std::vector<complex<double> > vals;
   for (int ic = 0; ic < f.num_chunks; ic++)
     if (f.chunks[ic]->is_mine()) {
-      for (const src_vol &sv : f.chunks[ic]->get_sources(D_stuff)) {
-        component c = direction_component(Ex, component_direction(sv.c));
-        realnum *fr = f.chunks[ic]->f[c][0];
-        realnum *fi = f.chunks[ic]->f[c][1];
-        if (fr && fi) // complex E
-          for (size_t j = 0; j < sv.num_points(); j++) {
-            const ptrdiff_t idx = sv.index_at(j);
-            const complex<double> &A = sv.amplitude_at(j);
-            EJ += complex<double>(fr[idx], fi[idx]) * conj(A);
-            Jsum += abs(A);
-          }
-        else if (fr) { // E is purely real
-          for (size_t j = 0; j < sv.num_points(); j++) {
-            const ptrdiff_t idx = sv.index_at(j);
-            const complex<double> &A = sv.amplitude_at(j);
-            EJ += double(fr[idx]) * conj(A);
-            Jsum += abs(A);
-          }
-        }
-      }
-      for (const src_vol &sv : f.chunks[ic]->get_sources(B_stuff)) {
-        component c = direction_component(Hx, component_direction(sv.c));
-        realnum *fr = f.chunks[ic]->f[c][0];
-        realnum *fi = f.chunks[ic]->f[c][1];
-        if (fr && fi) // complex H
-          for (size_t j = 0; j < sv.num_points(); j++) {
-            const ptrdiff_t idx = sv.index_at(j);
-            const complex<double> &A = sv.amplitude_at(j);
-            HJ += complex<double>(fr[idx], fi[idx]) * conj(A);
-            Jsum += abs(A);
-          }
-        else if (fr) { // H is purely real
-          for (size_t j = 0; j < sv.num_points(); j++) {
-            const ptrdiff_t idx = sv.index_at(j);
-            const complex<double> &A = sv.amplitude_at(j);
-            HJ += double(fr[idx]) * conj(A);
-            Jsum += abs(A);
-          }
+      for (int ft = 0; ft < 2; ft++) { // D sources (E * J*), then B sources (H * J*)
+        complex<double> &XJ = ft == 0 ? EJ : HJ;
+        for (const src_vol &sv : f.chunks[ic]->get_sources(ft == 0 ? D_stuff : B_stuff)) {
+          component c = direction_component(ft == 0 ? Ex : Hx, component_direction(sv.c));
+          realnum *fr = f.chunks[ic]->f[c][0];
+          realnum *fi = f.chunks[ic]->f[c][1];
+          if (!fr) continue;
+          // read the source points from the backend if it holds newer fields than the host
+          idx.resize(sv.num_points());
+          vals.resize(sv.num_points());
+          for (size_t j = 0; j < sv.num_points(); j++)
+            idx[j] = sv.index_at(j);
+          const bool gathered = f.read_points(ic, c, idx.size(), idx.data(), vals.data());
+          if (fi) // complex fields
+            for (size_t j = 0; j < sv.num_points(); j++) {
+              const complex<double> &A = sv.amplitude_at(j);
+              XJ += (gathered ? vals[j] : complex<double>(fr[idx[j]], fi[idx[j]])) * conj(A);
+              Jsum += abs(A);
+            }
+          else // purely real fields
+            for (size_t j = 0; j < sv.num_points(); j++) {
+              const complex<double> &A = sv.amplitude_at(j);
+              XJ += (gathered ? vals[j].real() : double(fr[idx[j]])) * conj(A);
+              Jsum += abs(A);
+            }
         }
       }
     }

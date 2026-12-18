@@ -99,6 +99,9 @@ static void stress_sum(size_t Nfreq, double *F, const dft_chunk *F1, const dft_c
 }
 
 double *dft_force::force() {
+  dft_chunks_host_read(offdiag1);
+  dft_chunks_host_read(offdiag2);
+  dft_chunks_host_read(diag);
   const size_t Nfreq = freq.size();
   double *F = new double[Nfreq];
   for (size_t i = 0; i < Nfreq; ++i)

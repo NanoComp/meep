@@ -29,23 +29,24 @@ using namespace std;
 namespace meep {
 
 void fields::update_pols(field_type ft) {
+  prepare_update_pols(ft);
+  for (int i = 0; i < num_chunks; i++)
+    if (chunks[i]->is_mine()) chunks[i]->update_pols(ft);
+}
+
+void fields::prepare_update_pols(field_type ft) {
   for (int i = 0; i < num_chunks; i++)
     if (chunks[i]->is_mine())
-      if (chunks[i]->update_pols(ft)) {
+      if (chunks[i]->prepare_update_pols(ft)) {
         chunk_connections_valid = false;
         assert(changed_materials);
       }
 }
 
-bool fields_chunk::update_pols(field_type ft) {
+// lazily allocate internal polarization data; returns true if any was allocated
+bool fields_chunk::prepare_update_pols(field_type ft) {
   bool allocated_fields = false;
-
-  realnum *w[NUM_FIELD_COMPONENTS][2];
-  FOR_COMPONENTS(c) DOCMP2 { w[c][cmp] = f_w[c][cmp] ? f_w[c][cmp] : f[c][cmp]; }
-
   for (polarization_state *p = pol[ft]; p; p = p->next) {
-
-    // Lazily allocate internal polarization data:
     if (!p->data) {
       p->data = p->s->new_internal_data(f, gv);
       if (p->data) {
@@ -53,12 +54,16 @@ bool fields_chunk::update_pols(field_type ft) {
         allocated_fields = true;
       }
     }
-
-    // Finally, timestep the polarizations:
-    p->s->update_P(w, f_w_prev, dt, gv, p->data);
   }
-
   return allocated_fields;
+}
+
+void fields_chunk::update_pols(field_type ft) {
+  realnum *w[NUM_FIELD_COMPONENTS][2];
+  FOR_COMPONENTS(c) DOCMP2 { w[c][cmp] = f_w[c][cmp] ? f_w[c][cmp] : f[c][cmp]; }
+
+  for (polarization_state *p = pol[ft]; p; p = p->next)
+    p->s->update_P(w, f_w_prev, dt, gv, p->data);
 }
 
 } // namespace meep

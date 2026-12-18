@@ -106,6 +106,7 @@ void fields::dump_fields_chunk_field(h5file *h5f, bool single_parallel_file,
 }
 
 void fields::dump(const char *filename, bool single_parallel_file) {
+  host_read(BACKEND_ALL);
   if (verbosity > 0) {
     printf("creating fields output file \"%s\" (%d)...\n", filename, single_parallel_file);
   }
@@ -234,6 +235,7 @@ void fields::load(const char *filename, bool single_parallel_file) {
     printf("reading fields from file \"%s\" (%d)...\n", filename, single_parallel_file);
 
   h5file file(filename, h5file::READONLY, single_parallel_file, !single_parallel_file);
+  host_read(BACKEND_ALL); // arrays missing from the file keep their current values
 
   // Read in the current time 't'
   int rank;
@@ -275,6 +277,8 @@ void fields::load(const char *filename, bool single_parallel_file) {
       load_dft_hdf5(chunks[i]->dft_chunks, dataname, &file, 0, single_parallel_file);
     }
   }
+  host_write(BACKEND_ALL);
+  epochs.layout++; // loading can allocate (or free) field arrays
 }
 
 } // namespace meep

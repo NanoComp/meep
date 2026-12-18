@@ -190,6 +190,7 @@ complex<double> fields::integrate2(const fields &fields2, int num_fvals1,
                                    const component *components1, int num_fvals2,
                                    const component *components2, field_function integrand,
                                    void *integrand_data_, const volume &where, double *maxabs) {
+  fields2.host_read(BACKEND_FIELDS); // loop_in_chunks below makes this->fields current
   if (!equal_layout(fields2))
     meep::abort("invalid call to integrate2: fields must have equal grid layout");
 

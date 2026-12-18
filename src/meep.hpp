@@ -272,6 +272,10 @@ public:
   virtual void dump_params(h5file *h5f, size_t *start);
   virtual int get_num_params() { return 4; }
 
+  realnum get_omega_0() const { return omega_0; }
+  realnum get_gamma() const { return gamma; }
+  bool get_no_omega_0_denominator() const { return no_omega_0_denominator; } // Drude model
+
 protected:
   realnum omega_0, gamma;
   bool no_omega_0_denominator;
@@ -331,6 +335,13 @@ public:
     return true;
   }
 
+  realnum get_omega_0() const { return omega_0; }
+  realnum get_gamma() const { return gamma; }
+  realnum get_alpha() const { return alpha; }
+  gyrotropy_model get_model() const { return model; }
+  // g_ij = sum_k epsilon_ijk b_k of the bias b (normalized for GYROTROPIC_SATURATED)
+  realnum get_gyro_tensor(int i, int j) const { return gyro_tensor[i][j]; }
+
 protected:
   realnum gyro_tensor[3][3];
   realnum omega_0, gamma, alpha;
@@ -373,6 +384,15 @@ public:
     return true;
   }
   virtual bool needs_W_prev() const { return true; }
+
+  int get_L() const { return L; }
+  int get_T() const { return T; }
+  const realnum *get_Gamma() const { return Gamma; }
+  const realnum *get_N0() const { return N0; }
+  const realnum *get_alpha() const { return alpha; }
+  const realnum *get_omega() const { return omega; }
+  const realnum *get_gamma() const { return gamma; }
+  const realnum *get_sigmat() const { return sigmat; }
 
 protected:
   int L;           // number of atom levels
@@ -806,6 +826,11 @@ public:
   virtual void send_real_async(const void *buf, size_t count, int dest, int tag) = 0;
   virtual void receive_real_async(void *buf, size_t count, int source, int tag,
                                   const receive_callback &cb) = 0;
+  // the same with single-precision values, whatever realnum is (for accelerator backends that
+  // store the fields in single precision)
+  virtual void send_float_async(const float *buf, size_t count, int dest, int tag) = 0;
+  virtual void receive_float_async(float *buf, size_t count, int source, int tag,
+                                   const receive_callback &cb) = 0;
   virtual size_t max_transfer_size() const { return std::numeric_limits<size_t>::max(); };
 };
 
@@ -936,6 +961,42 @@ class src_vol;
 class fields;
 class fields_chunk;
 class flux_vol;
+
+/* Optional accelerator backends (src/meep/backend.hpp).  A backend keeps a device copy of the
+   time-stepped arrays of one fields object.  The core records which copy is newer, per scope,
+   and calls fields::host_read() before host code reads those arrays and fields::host_write()
+   after host code changes them.  The scopes are BACKEND_FIELDS (f, f_u, f_w, f_cond, f_bfast
+   and polarization state) and BACKEND_DFT (the dft arrays of every dft_chunk). */
+enum backend_scope { BACKEND_FIELDS = 1, BACKEND_DFT = 2, BACKEND_ALL = 3 };
+
+/* Counters bumped only inside APIs that every process calls, so that they are equal on all
+   processes: a backend compares them before stepping and rebuilds what changed, without a
+   per-step collective operation.  Field and DFT values are tracked by host_read/host_write. */
+struct backend_epochs {
+  unsigned long sources, dfts, materials, layout, cyl_m;
+  backend_epochs() : sources(0), dfts(0), materials(0), layout(0), cyl_m(0) {}
+};
+
+struct backend_statistics {
+  size_t backend_steps;  // steps taken by the backend
+  size_t fallback_steps; // steps taken on the host while a backend was attached
+  size_t downloads;      // host_read calls that copied device data to the host
+  size_t uploads;        // pre-step copies of host data to the device
+  backend_statistics() : backend_steps(0), fallback_steps(0), downloads(0), uploads(0) {}
+};
+
+/* One owned point of a field probe: the probe value is the sum over its terms of
+   w * (phase * field(c, idx)) on chunk `chunk`, then multiplied by the probe's post_phase,
+   in exactly the order fields::get_field(c, vec) evaluates it. */
+struct probe_term {
+  int chunk;
+  component c;
+  ptrdiff_t idx;
+  double w;
+  std::complex<double> phase;
+};
+
+class fields_backend;
 
 // Time-dependence of a current source, intended to be overridden by
 // subclasses.  current() and dipole() are be related by
@@ -1204,6 +1265,12 @@ void save_dft_hdf5(dft_chunk *dft_chunks, const char *name, h5file *file, const 
                    bool single_parallel_file = true);
 void load_dft_hdf5(dft_chunk *dft_chunks, const char *name, h5file *file, const char *dprefix = 0,
                    bool single_parallel_file = true);
+
+// Make the host copy of the dft arrays of a dft_chunk list current before reading them
+// (fields::host_read), and mark them changed on the host after writing (fields::host_write);
+// a partial write must call dft_chunks_host_read first.  No-ops without a backend.
+void dft_chunks_host_read(const dft_chunk *dc);
+void dft_chunks_host_write(dft_chunk *dc);
 
 // dft.cpp (normally created with fields::add_dft_flux)
 class dft_flux {
@@ -1495,6 +1562,7 @@ public:
   structure_chunk *s;
   const char *outdir;
   int chunk_idx;
+  fields *owner; // the fields object this chunk belongs to (set by fields)
 
   fields_chunk(structure_chunk *, const char *outdir, double m, double beta,
                bool zero_fields_near_cylorigin, int chunkidx, int loop_tile_base_db,
@@ -1532,6 +1600,7 @@ public:
 
   double count_volume(component);
   friend class fields;
+  friend class fields_backend;
 
   int n_proc() const { return s->n_proc(); };
   int is_mine() const { return s->is_mine(); };
@@ -1573,9 +1642,14 @@ private:
   // step.cpp
   void phase_in_material(structure_chunk *s);
   void phase_material(int phasein_time);
-  bool step_db(field_type ft);
+  // step_db.cpp, update_eh.cpp, update_pols.cpp: allocate (or free) the arrays that the
+  // corresponding update needs, so that the update itself never allocates.
+  bool prepare_step_db(field_type ft);
+  bool prepare_update_eh(field_type ft);
+  bool prepare_update_pols(field_type ft);
+  void step_db(field_type ft);
   void step_source(field_type ft, bool including_integrated);
-  bool update_pols(field_type ft);
+  void update_pols(field_type ft);
   void calc_sources(double time);
 
   // initialize.cpp
@@ -1867,7 +1941,34 @@ public:
   // step.cpp methods:
   double last_step_output_wall_time;
   int last_step_output_t;
-  void step();
+  void step();           // same as run_steps(1)
+  void run_steps(int n); // take n timesteps, on the attached backend if it can take them
+
+  // backend.cpp: optional accelerator backend (see src/meep/backend.hpp)
+  fields_backend *backend; // owned; NULL means stock CPU timestepping
+  bool backend_suspended;  // take host steps even though a backend is attached (solve_cw)
+  bool allow_cpu_fallback; // take declined timesteps on the CPU (default) or abort
+  backend_epochs epochs;
+  mutable backend_statistics backend_stats;
+  void set_backend(fields_backend *b);           // collective; takes ownership; NULL detaches
+  bool use_backend(const char *name);            // collective; "cpu" detaches; false if unknown
+  const char *backend_name() const;              // "cpu" if no backend is attached
+  void host_read(int scope = BACKEND_ALL) const; // make host arrays current before reading
+  void host_write(int scope = BACKEND_ALL);      // after changing host arrays
+  // If the backend holds newer fields than the host and can gather points, read component c at
+  // the n indices idx of chunk ic from it into out and return true.  Otherwise return false;
+  // the host arrays are then current.
+  bool read_points(int ic, component c, size_t n, const ptrdiff_t *idx,
+                   std::complex<double> *out) const;
+  void prepare_for_step(); // collective; allocate every array the next step needs
+  // Take n steps.  After each step that leaves (t % stride) == 0, store the value of each
+  // probe (component cs[p] at point pts[p], as get_field computes it) in
+  // out[sample * num_probes + p], sample = 0, 1, ...; returns the number of samples.  Collective.
+  int run_steps_with_probes(int n, int num_probes, const component *cs, const vec *pts, int stride,
+                            std::complex<double> *out);
+  // Append the owned stencil terms of the probe (c, pt); returns its post_phase.
+  std::complex<double> probe_terms(component c, const vec &pt,
+                                   std::vector<probe_term> &terms) const;
 
   // when comparing times, e.g. for source cutoffs, it
   // is useful to round to float to avoid gratuitous sensitivity
@@ -2242,6 +2343,23 @@ public:
   void unset_solve_cw_omega();
 
 private:
+  // step_db.cpp, update_eh.cpp, update_pols.cpp: per-update allocation, called at the start
+  // of the corresponding update
+  void prepare_step_db(field_type ft);
+  void prepare_update_eh(field_type ft);
+  void prepare_update_pols(field_type ft);
+  void prepare_eh_tiling(field_type ft);
+
+  // backend.cpp
+  friend class fields_backend;
+  mutable int host_stale;      // backend scopes whose device copy is newer than the host copy
+  mutable int device_stale;    // backend scopes whose host copy is newer than the device copy
+  mutable bool backend_busy;   // inside a backend call: host_read/host_write do nothing
+  backend_epochs backend_seen; // epochs when the backend last stepped
+  void prepare_backend_step();
+  void cpu_step(); // one timestep on the host arrays
+  bool backend_probe_value(const std::vector<probe_term> &terms, std::complex<double> &value) const;
+
   int synchronized_magnetic_fields; // count number of nested synchs
   double last_wall_time;
   std::vector<time_sink> was_working_on;

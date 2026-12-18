@@ -504,6 +504,7 @@ void fields::add_volume_source(component c, const src_time &src, const volume &w
   data.center = (where.get_min_corner() + where.get_max_corner()) * 0.5;
   loop_in_chunks(src_vol_chunkloop, (void *)&data, where, c, false);
   require_component(c);
+  epochs.sources++; // every source added through the high-level API passes through here
 }
 
 /***************************************************************/

@@ -129,7 +129,9 @@ def __init__(cell_size=None,
              force_all_components=False,
              split_chunks_evenly=True,
              chunk_layout=None,
-             collect_stats=False):
+             collect_stats=False,
+             backend=None,
+             allow_cpu_fallback=None):
 ```
 
 <div class="method_docstring" markdown="1">
@@ -362,6 +364,16 @@ use. See also [SWIG Wrappers](#swig-wrappers).
   the exception of PML regions, which must be on their own chunk). When `False`,
   Meep attempts to allocate an equal amount of work to each processor, which can
   increase the performance of [parallel simulations](Parallel_Meep.md).
+
++ **`backend` [ `string` ]** — Name of an optional accelerator backend that takes
+  the timesteps, or `"cpu"` for none. Defaults to the `MEEP_BACKEND` environment
+  variable, or `"cpu"` if it is unset.
+
++ **`allow_cpu_fallback` [ `boolean` ]** — Whether a timestep that the backend
+  cannot take is taken on the CPU instead (`True`), or is an error (`False`), so
+  that a long run cannot fall back to the CPU unnoticed. Defaults to the
+  `MEEP_ALLOW_CPU_FALLBACK` environment variable, or `True` if it is unset. The
+  CW solver (`solve_cw`) always runs on the CPU.
 
 </div>
 
@@ -3394,6 +3406,8 @@ follows the `run` function (e.g., outputting fields).
 </div>
 
 
+`run` evaluates its stopping conditions and step functions before every timestep. When all of them have a known schedule, `run` instead takes the timesteps between the moments when they can act in one call, without returning to Python at every timestep. This applies when every stopping condition is a time or `stop_when_fields_decayed`, and every step function is one of `at_beginning`, `at_end`, `at_every`, `after_sources` and `Harminv`. The results are identical to those of a step-by-step loop, which the environment variable `MEEP_STEP_BATCHING=0` forces.
+
 Finally, another run function, useful for computing $\omega(\mathbf{k})$ band diagrams, is available via these `Simulation` methods:
 
 
@@ -4785,6 +4799,28 @@ def my_step(sim, todo):
     # access simulation attributes
     sim.fields ...etc.
 ```
+
+### Accelerator Backends
+
+An optional accelerator backend can take the timesteps of a simulation. Backends are registered by name in C++ (see `src/meep/backend.hpp`). The reference backends `"mock"` and `"mock-probes"` take their timesteps with the CPU code and are meant for testing, and `"cpu"` means no backend. The backend is chosen with the `backend` and `allow_cpu_fallback` parameters of the [`Simulation`](#the-simulation-class) constructor, or with environment variables, and attached when the fields are created. Afterwards, `sim.fields.backend_name()` returns its name, and `sim.fields.backend_stats` counts its work in the attributes `backend_steps` (timesteps taken by the backend), `fallback_steps` (timesteps taken on the CPU while the backend was attached), `downloads` (copies of the fields or DFT data from the backend to the CPU) and `uploads` (copies from the CPU to the backend).
+
+These environment variables control the backends:
+
+**`MEEP_BACKEND`**
+—
+The default of the `backend` parameter: the name of a backend, or `cpu` (the default) for none.
+
+**`MEEP_ALLOW_CPU_FALLBACK`**
+—
+The default of the `allow_cpu_fallback` parameter: `0` makes a timestep that the backend cannot take an error, instead of a timestep taken on the CPU. The default is `1`.
+
+**`MEEP_BACKEND_END_SYNC`**
+—
+At the end of each `run`, Meep copies the fields and DFT data from the backend to the CPU, for code that reads the arrays directly. `0` skips this copy (Meep's own functions copy the data they read anyway); this is mainly useful for testing.
+
+**`MEEP_STEP_BATCHING`**
+—
+`0` makes `run` evaluate its step functions and stopping conditions at every timestep, instead of taking the timesteps between the moments when they can act in batches (see [Run and Step Functions](#run-functions)). This applies with or without a backend.
 
 Low-Level Functions
 -------------------

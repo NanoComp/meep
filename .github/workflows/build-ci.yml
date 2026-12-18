@@ -31,6 +31,12 @@ jobs:
             enable-mpi: true
             enable-single: true
             use-distcheck: false
+          - name: "serial double-precision, mock backend"
+            python-version: '3.11'
+            enable-mpi: false
+            enable-single: false
+            use-distcheck: false
+            backend: mock
 
     steps:
     - name: Define common environment variables
@@ -185,6 +191,11 @@ jobs:
 
     - name: Run make and make check
       if: ${{ !matrix.use-distcheck }}
+      env:
+        # with "backend: mock", the Python tests run with the poison-mock backend, without
+        # the end-of-run copy back to the host (src/backend_mock.cpp, python/simulation.py)
+        MEEP_BACKEND: ${{ matrix.backend }}
+        MEEP_BACKEND_END_SYNC: ${{ matrix.backend && '0' || '' }}
       run: |
         make -j $(nproc) &&
         make ${MKCHECKFLAGS} check
