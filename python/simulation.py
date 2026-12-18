@@ -476,8 +476,9 @@ class Volume:
     it defaults to `(0,0,0)`, i.e. a single point. Any method that accepts such a volume
     also accepts `center` and `size` keyword arguments. If these are specified instead of
     the volume, the library will construct a volume for you. Alternatively, you can
-    specify a list of `Vector3` vertices using the `vertices` parameter. The `center` and
-    `size` will automatically be computed from this list.
+    pass a nonempty list of `Vector3` points as `vertices`. The volume is then the
+    smallest axis-aligned box containing all the points. The points do not define a
+    polygon. The box's center and size override any supplied `center` and `size`.
     """
 
     def __init__(
