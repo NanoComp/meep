@@ -173,7 +173,7 @@ static void add_dft_chunkloop(fields_chunk *fc, int ichunk, component cgrid, ive
 
   data->dft_chunks =
       new dft_chunk(fc, is, ie, s0, s1, e0, e1, dV0, dV1, c, cgrid == Centered,
-                    shift_phase * S.phase_shift(c, sn), shift, S, sn, chunkloop_data);
+                    shift_phase * S.phase_shift(data->c, -sn), shift, S, sn, chunkloop_data);
 }
 
 dft_chunk *fields::add_dft(component c, const volume &where, const double *freq, size_t Nfreq,
@@ -1080,7 +1080,7 @@ void fields::get_dft_component_dims(dft_chunk **chunklists, int num_chunklists, 
 
   for (int ncl = 0; ncl < num_chunklists; ncl++)
     for (dft_chunk *chunk = chunklists[ncl]; chunk; chunk = chunk->next_in_dft) {
-      if (chunk->c != c) continue;
+      if (chunk->S.transform(chunk->c, chunk->sn) != c) continue;
       ivec isS = chunk->S.transform(chunk->is, chunk->sn) + chunk->shift;
       ivec ieS = chunk->S.transform(chunk->ie, chunk->sn) + chunk->shift;
       min_corner = min(min_corner, min(isS, ieS));
@@ -1215,7 +1215,7 @@ complex<double> fields::process_dft_component(dft_chunk **chunklists, int num_ch
 
     for (int ncl = 0; ncl < num_chunklists; ncl++)
       for (dft_chunk *chunk = chunklists[ncl]; chunk; chunk = chunk->next_in_dft)
-        if (chunk->c == c)
+        if (chunk->S.transform(chunk->c, chunk->sn) == c)
           overlap += chunk->process_dft_component(rank, ds, min_corner, max_corner, num_freq, file,
                                                   buffer, reim, field_array, mode1_data, mode2_data,
                                                   ic_conjugate, retain_interp_weights, this);

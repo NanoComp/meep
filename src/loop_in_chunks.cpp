@@ -18,7 +18,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
-#include <climits>
 
 #include "meep.hpp"
 #include "meep_internals.hpp"
@@ -373,6 +372,7 @@ void fields::loop_in_chunks(field_chunkloop chunkloop, void *chunkloop_data, con
   }
 
   // loop over symmetry transformations of the chunks:
+  const auto reduced = symmetry_reduced_axes(gv.dim, S);
   int vol_sum = 0;
   for (int sn = 0; sn < (use_symmetry ? S.multiplicity() : 1); ++sn) {
     component cS = S.transform(cgrid, -sn);
@@ -423,26 +423,15 @@ void fields::loop_in_chunks(field_chunkloop chunkloop, void *chunkloop_data, con
         ivec iscoS(max(user_volume.little_owned_corner(cgrid), min(_iscoS, _iecoS))),
             iecoS(max(_iscoS, _iecoS)); // fix ordering due to to transform
 
-        // With symmetry, the upper half of the original chunk is kept and includes one extra pixel.
-        // When looped over all symmetries, pixels outside the lower boundary
-        // "user_volume.little_owned_corner(cgrid)" is excluded. isym finds the lower boundary of
-        // the upper half chunk. Then in each direction that chunk isn't the upper, checked by
-        // ((S.transform(d, sn).d != d) != (S.transform(d, sn).flipped)), the end point iecoS will
-        // shift to not go beyond isym
-        ivec isym(gvu.dim, INT_MAX);
-        LOOP_OVER_DIRECTIONS(gvu.dim, d) {
-          int off_sym_shift = ((gv.iyee_shift(cgrid).in_direction(d) != 0)
-                                   ? gv.iyee_shift(cgrid).in_direction(d) + 2
-                                   : 2);
-          isym.set_direction(d, S.i_symmetry_point.in_direction(d) - off_sym_shift);
+        // The upper half owns the extra grid plane at the symmetry boundary.
+        LOOP_OVER_DIRECTIONS(gv.dim, d) {
+          if (reduced[d] && S.transform(d, -sn).flipped) {
+            int end = S.i_symmetry_point.in_direction(d) - 2 - gv.iyee_shift(cgrid).in_direction(d);
+            iecoS.set_direction(d, std::min(end, iecoS.in_direction(d)));
+          }
         }
 
         ivec iscS(max(is - shifti, iscoS));
-        ivec chunk_corner(gvu.little_owned_corner(cgrid));
-        LOOP_OVER_DIRECTIONS(gv.dim, d) {
-          if ((S.transform(d, sn).d != d) != (S.transform(d, sn).flipped))
-            iecoS.set_direction(d, min(isym, iecoS).in_direction(d));
-        }
         ivec iecS(min(ie - shifti, iecoS));
 
         if (iscS <= iecS) { // non-empty intersection

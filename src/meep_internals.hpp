@@ -14,6 +14,7 @@
 %  along with this program; if not, write to the Free Software Foundation,
 %  Inc., 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
 */
+#include <array>
 #include <vector>
 #include <string.h>
 #include "meep.hpp"
@@ -24,6 +25,27 @@ namespace meep {
 
 #define DOCMP for (int cmp = 0; cmp < 2 - is_real; cmp++)
 #define DOCMP2 for (int cmp = 0; cmp < 2; cmp++)
+
+// A half turn reverses two axes but halves only the first. Padding can
+// leave a reduced axis as wide as the original, so use the same rule
+// when dividing the grid and when clipping overlapping symmetry images.
+inline std::array<bool, NO_DIRECTION> symmetry_reduced_axes(ndim dim, const symmetry &S) {
+  std::array<bool, NO_DIRECTION> reduced = {};
+  const int count = S.multiplicity();
+  int factor = 1;
+  LOOP_OVER_DIRECTIONS(dim, d) {
+    if (factor == count) break;
+    for (int n = 1; n < count; ++n) {
+      const signed_direction image = S.transform(d, n);
+      if (image.d != d || image.flipped) {
+        reduced[d] = true;
+        factor *= 2;
+        break;
+      }
+    }
+  }
+  return reduced;
+}
 
 // note that C99 has a round() function, but I don't want to rely on it
 static inline int my_round(double x) { return int(floor(fabs(x) + 0.5) * (x < 0 ? -1 : 1)); }
