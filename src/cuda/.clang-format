@@ -1,0 +1,3 @@
+# the repository style, except that CUDA kernel launches (<<<...>>>) need C++11 parsing
+BasedOnStyle: InheritParentConfig
+Standard: c++17

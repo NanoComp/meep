@@ -95,7 +95,10 @@ static bool same_results(const run_result &a, const run_result &b) {
 static vector<const char *> backends_under_test() {
   vector<const char *> b = {"mock", "mock-probes"};
   for (const std::string &name : registered_backends())
-    if (name == "cuda") b.push_back("cuda");
+    if (name == "cuda")
+      b.push_back("cuda");
+    else if (name == "hip")
+      b.push_back("hip");
   return b;
 }
 

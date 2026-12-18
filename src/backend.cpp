@@ -34,6 +34,12 @@ namespace meep {
 
 fields_backend *make_mock_backend(const fields &f);        // backend_mock.cpp
 fields_backend *make_mock_probes_backend(const fields &f); // backend_mock.cpp
+#ifdef HAVE_CUDA
+fields_backend *make_cuda_backend(const fields &f); // cuda/cuda_backend.cu
+#if !MEEP_SINGLE
+fields_backend *make_cuda_single_backend(const fields &f); // cuda/cuda_single_backend.cu
+#endif
+#endif
 
 // the backends built into libmeep
 static map<string, backend_factory> builtin_backends() {
@@ -41,6 +47,19 @@ static map<string, backend_factory> builtin_backends() {
       {"mock", make_mock_backend},
       {"mock-probes", make_mock_probes_backend},
   };
+#ifdef HAVE_CUDA // the GPU backend of src/cuda, built with CUDA or (HAVE_HIP) with HIP
+#ifdef HAVE_HIP
+  const string gpu = "hip";
+#else
+  const string gpu = "cuda";
+#endif
+  backends[gpu] = make_cuda_backend;
+#if MEEP_SINGLE // single-precision fields on the GPU: the same as gpu in this build
+  backends[gpu + "-single"] = make_cuda_backend;
+#else
+  backends[gpu + "-single"] = make_cuda_single_backend;
+#endif
+#endif
   return backends;
 }
 

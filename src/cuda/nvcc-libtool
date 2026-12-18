@@ -1,0 +1,13 @@
+#!/bin/bash
+# nvcc-libtool NVCC ARGS...: run nvcc under "libtool --mode=compile", which passes options for a
+# C/C++ host compiler (-fPIC, ...) that nvcc only accepts through -Xcompiler.
+nvcc=$1
+shift
+args=()
+for a in "$@"; do
+  case "$a" in
+    -fPIC | -fpic | -fno-common | -pthread) args+=("-Xcompiler=$a") ;;
+    *) args+=("$a") ;;
+  esac
+done
+exec "$nvcc" "${args[@]}"

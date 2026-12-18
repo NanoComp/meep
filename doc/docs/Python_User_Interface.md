@@ -3406,7 +3406,7 @@ follows the `run` function (e.g., outputting fields).
 </div>
 
 
-`run` evaluates its stopping conditions and step functions before every timestep. When all of them have a known schedule, `run` instead takes the timesteps between the moments when they can act in one call, without returning to Python at every timestep. This applies when every stopping condition is a time or `stop_when_fields_decayed`, and every step function is one of `at_beginning`, `at_end`, `at_every`, `after_sources` and `Harminv`. The results are identical to those of a step-by-step loop, which the environment variable `MEEP_STEP_BATCHING=0` forces.
+`run` evaluates its stopping conditions and step functions before every timestep. When all of them have a known schedule, `run` instead takes the timesteps between the moments when they can act in one call, without returning to Python at every timestep. This applies when every stopping condition is a time or `stop_when_fields_decayed`, and every step function is one of `at_beginning`, `at_end`, `at_every`, `after_sources` and `Harminv` (see [GPU Acceleration](GPU_Acceleration.md#performance-tips) for the details). The results are identical to those of a step-by-step loop, which the environment variable `MEEP_STEP_BATCHING=0` forces.
 
 Finally, another run function, useful for computing $\omega(\mathbf{k})$ band diagrams, is available via these `Simulation` methods:
 
@@ -4802,7 +4802,7 @@ def my_step(sim, todo):
 
 ### Accelerator Backends
 
-An optional accelerator backend can take the timesteps of a simulation. Backends are registered by name in C++ (see `src/meep/backend.hpp`). The reference backends `"mock"` and `"mock-probes"` take their timesteps with the CPU code and are meant for testing, and `"cpu"` means no backend. The backend is chosen with the `backend` and `allow_cpu_fallback` parameters of the [`Simulation`](#the-simulation-class) constructor, or with environment variables, and attached when the fields are created. Afterwards, `sim.fields.backend_name()` returns its name, and `sim.fields.backend_stats` counts its work in the attributes `backend_steps` (timesteps taken by the backend), `fallback_steps` (timesteps taken on the CPU while the backend was attached), `downloads` (copies of the fields or DFT data from the backend to the CPU) and `uploads` (copies from the CPU to the backend).
+An optional accelerator backend can take the timesteps of a simulation: Meep built with `--with-cuda` has a backend named `"cuda"` that takes them on an NVIDIA GPU (see [GPU Acceleration](GPU_Acceleration.md)), and a backend named `"cuda-single"` that takes them on the GPU with the fields stored in single precision, everything else staying in double precision (see [GPU Acceleration/Precision](GPU_Acceleration.md#single-precision-on-the-gpu-only)). Built with `--with-hip` for AMD GPUs, these backends are named `"hip"` and `"hip-single"`. The reference backends `"mock"` and `"mock-probes"` take their timesteps with the CPU code and are meant for testing, and `"cpu"` means no backend. The backend is chosen with the `backend` and `allow_cpu_fallback` parameters of the [`Simulation`](#the-simulation-class) constructor, or with environment variables, and attached when the fields are created. Afterwards, `sim.fields.backend_name()` returns its name, and `sim.fields.backend_stats` counts its work in the attributes `backend_steps` (timesteps taken by the backend), `fallback_steps` (timesteps taken on the CPU while the backend was attached), `downloads` (copies of the fields or DFT data from the backend to the CPU) and `uploads` (copies from the CPU to the backend).
 
 These environment variables control the backends:
 
@@ -4817,6 +4817,22 @@ The default of the `allow_cpu_fallback` parameter: `0` makes a timestep that the
 **`MEEP_BACKEND_END_SYNC`**
 —
 At the end of each `run`, Meep copies the fields and DFT data from the backend to the CPU, for code that reads the arrays directly. `0` skips this copy (Meep's own functions copy the data they read anyway); this is mainly useful for testing.
+
+**`MEEP_CUDA_DEVICE`**
+—
+The index of the GPU that every process uses. By default, each MPI process uses the GPU whose index is its rank on its machine (see [GPU Acceleration](GPU_Acceleration.md#mpi-one-process-per-gpu)).
+
+**`MEEP_CUDA_TRANSPORT`**
+—
+`mpi` makes a CUDA backend built with `--with-nccl` exchange the fields between processes through MPI instead of NCCL (see [GPU Acceleration](GPU_Acceleration.md#nccl)).
+
+**`MEEP_CUDA_OVERLAP`**
+—
+`0` makes a CUDA backend with several processes exchange the fields between them without overlapping the exchanges with the computation (see [GPU Acceleration](GPU_Acceleration.md#mpi-one-process-per-gpu)); this is mainly useful for comparisons.
+
+**`MEEP_FINITE_CHECK`**
+—
+How often the CUDA backend checks the fields for NaN or Inf values, stopping with an error if it finds any: `interval:N` checks every `N` timesteps (the default is `interval:100`), `step` checks every timestep, and `off` disables the check.
 
 **`MEEP_STEP_BATCHING`**
 —
