@@ -1045,6 +1045,15 @@ void fields::get_eigenmode_coefficients(dft_flux flux, const volume &eig_vol, in
       get_mode_flux_overlap(mode_data, flux, nf, mode_flux);
       get_mode_mode_overlap(mode_data, mode_data, flux, mode_mode);
       complex<double> cplus = 0.5 * (mode_flux[0] + mode_flux[1]);
+      // A planar monitor can interpolate between grid points on either side of
+      // the mode plane. Reverse the normal Bloch phase at those points before
+      // summing the backward overlap, keeping the transverse mode unchanged.
+      const direction normal = flux.normal_direction;
+      if (normal <= Z && eig_vol.in_direction(normal) == 0 && kfound.in_direction(normal) != 0) {
+        eigenmode_data reversed = *static_cast<eigenmode_data *>(mode_data);
+        reversed.Gk[normal] *= -1;
+        get_mode_flux_overlap(&reversed, flux, nf, mode_flux);
+      }
       complex<double> cminus = 0.5 * (mode_flux[0] - mode_flux[1]);
       /* MPB modes are normalized to unit power above, but we need to re-normalize here to have
          unit power as integrated on Meep's Yee grid and not on MPB's grid.  Thus, normfac differs
