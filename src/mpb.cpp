@@ -1050,6 +1050,8 @@ void fields::get_eigenmode_coefficients(dft_flux flux, const volume &eig_vol, in
       // summing the backward overlap, keeping the transverse mode unchanged.
       const direction normal = flux.normal_direction;
       if (normal <= Z && eig_vol.in_direction(normal) == 0 && kfound.in_direction(normal) != 0) {
+        // This local copy borrows the original mode's FFT buffers read-only.
+        // Only the wavevector changes. The original mode outlives the overlap call.
         eigenmode_data reversed = *static_cast<eigenmode_data *>(mode_data);
         reversed.Gk[normal] *= -1;
         get_mode_flux_overlap(&reversed, flux, nf, mode_flux);
