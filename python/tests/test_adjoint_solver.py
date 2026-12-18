@@ -717,6 +717,62 @@ class TestAdjointSolver(ApproxComparisonTestCase):
                 f"adjoint gradient={adj_dd}, finite difference={fnd_dd}"
             )
 
+    def test_material_grid_conductivity(self):
+        # Vary permittivity while keeping conductivity fixed (issue #3349).
+        cell = mp.Vector3(24, 23)
+        block = mp.Vector3(12, 11)
+        grid = mp.Vector3(13, 12)
+        frequency = 0.5 * np.hypot(1 / cell.x, 1 / cell.y) / np.sqrt(2.2)
+        omega = 2 * np.pi * frequency
+        sigma = 0.05 * omega
+
+        def evaluate(weight, part, need_gradient):
+            material = mp.MaterialGrid(
+                grid,
+                mp.Medium(epsilon=2.2, D_conductivity=sigma),
+                mp.Medium(epsilon=3.0, D_conductivity=sigma),
+                do_averaging=False,
+            )
+            region = mpa.DesignRegion(material, volume=mp.Volume(size=block))
+            sim = mp.Simulation(
+                cell_size=cell,
+                resolution=2,
+                default_material=mp.Medium(epsilon=2.2, D_conductivity=omega / 1000),
+                eps_averaging=False,
+                geometry=[mp.Block(size=block, material=material)],
+                sources=[
+                    mp.Source(
+                        mp.GaussianSource(frequency, fwidth=0.3 * frequency),
+                        component=mp.Ez,
+                        center=mp.Vector3(-6, -4),
+                    )
+                ],
+            )
+            field = mpa.FourierFields(sim, mp.Volume(center=mp.Vector3(5, 3)), mp.Ez)
+            problem = mpa.OptimizationProblem(
+                simulation=sim,
+                objective_functions=[lambda e: part(npa.ravel(e)[0])],
+                objective_arguments=[field],
+                design_regions=[region],
+                frequencies=[frequency],
+                decay_by=1e-11,
+            )
+            weights = np.full(int(grid.x * grid.y), weight)
+            return problem([weights], need_gradient=need_gradient)
+
+        # Changing all weights together gives the sum of the partial derivatives.
+        h = 1e-3 if mp.is_single_precision() else 1e-4
+        adjoint = finite_diff = 0j
+        for part, factor in ((npa.real, 1), (npa.imag, 1j)):
+            _, gradient = evaluate(0.5, part, True)
+            plus, _ = evaluate(0.5 + h, part, False)
+            minus, _ = evaluate(0.5 - h, part, False)
+            adjoint += factor * np.sum(gradient)
+            finite_diff += factor * (plus - minus) / (2 * h)
+
+        tolerance = 0.01 if mp.is_single_precision() else 0.001
+        np.testing.assert_allclose(adjoint, finite_diff, rtol=tolerance)
+
     def test_damping(self):
         """Verifies that the adjoint gradient for a design region with a non-zero
         conductivity agrees with the finite-difference approximation."""
