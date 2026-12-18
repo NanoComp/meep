@@ -145,11 +145,15 @@ class TestModeCoeffs(unittest.TestCase):
 
     def test_backward_power_subpixel(self):
         """Moving a monitor through a plane wave should preserve its power (#3162)."""
+        for span in (mp.Vector3(y=1), mp.Vector3(y=0.4, z=0.4)):
+            with self.subTest(span=span):
+                self.check_backward_power_subpixel(span)
+
+    def check_backward_power_subpixel(self, span):
         resolution = 20
         frequency = 1.5
-        span = mp.Vector3(y=1)
         sim = mp.Simulation(
-            cell_size=mp.Vector3(5, 1),
+            cell_size=mp.Vector3(5) + span,
             resolution=resolution,
             boundary_layers=[mp.PML(1, direction=mp.X)],
             k_point=mp.Vector3(),
