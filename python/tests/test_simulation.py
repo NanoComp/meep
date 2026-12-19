@@ -17,6 +17,52 @@ import meep as mp
 SHORT_RUN = 20
 
 
+class TestVolume(unittest.TestCase):
+    def test_vertices_bound_hexagon(self):
+        volume = mp.Volume(
+            vertices=[
+                mp.Vector3(-1, -1),
+                mp.Vector3(-1.5, 0),
+                mp.Vector3(-1, 1),
+                mp.Vector3(1, 1),
+                mp.Vector3(1.5, 0),
+                mp.Vector3(1, -1),
+            ]
+        )
+        self.assertEqual(volume.size, mp.Vector3(3, 2, 0))
+        self.assertEqual(volume.center, mp.Vector3())
+
+    def test_vertices_bound_asymmetric_points(self):
+        volume = mp.Volume(
+            dims=3,
+            vertices=[mp.Vector3(-2, 1, 3), mp.Vector3(4, 5, 11), mp.Vector3(3, 2, 4)],
+        )
+        self.assertEqual(volume.center, mp.Vector3(1, 3, 7))
+        self.assertEqual(volume.size, mp.Vector3(6, 4, 8))
+
+    def test_vertices_precedence(self):
+        center = mp.Vector3(1, 2)
+        size = mp.Vector3(4, 6)
+        point = mp.Vector3(-3, 5)
+
+        volume = mp.Volume(center=center, size=size, vertices=[point])
+        self.assertEqual(volume.center, point)
+        self.assertEqual(volume.size, mp.Vector3())
+
+        volume = mp.Volume(center=center, size=size, vertices=[])
+        self.assertEqual(volume.center, center)
+        self.assertEqual(volume.size, size)
+
+    def test_vertices_round_trip(self):
+        sizes = [mp.Vector3(), mp.Vector3(2), mp.Vector3(2, 4), mp.Vector3(2, 4, 6)]
+        for size in sizes:
+            with self.subTest(size=size):
+                box = mp.Volume(center=mp.Vector3(1, -2, 3), size=size, dims=3)
+                volume = mp.Volume(vertices=box.get_vertices(), dims=3)
+                self.assertEqual(volume.center, box.center)
+                self.assertEqual(volume.size, box.size)
+
+
 class TestSimulation(unittest.TestCase):
 
     fname_base = re.sub(r"\.py$", "", os.path.split(sys.argv[0])[1])

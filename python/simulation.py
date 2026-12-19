@@ -476,8 +476,9 @@ class Volume:
     it defaults to `(0,0,0)`, i.e. a single point. Any method that accepts such a volume
     also accepts `center` and `size` keyword arguments. If these are specified instead of
     the volume, the library will construct a volume for you. Alternatively, you can
-    specify a list of `Vector3` vertices using the `vertices` parameter. The `center` and
-    `size` will automatically be computed from this list.
+    pass a nonempty list of `Vector3` points as `vertices`. The volume is then the
+    smallest axis-aligned box containing all the points. The points need not define a
+    polygon. The box's center and size override any supplied `center` and `size`.
     """
 
     def __init__(
@@ -495,17 +496,11 @@ class Volume:
             self.center = Vector3(*center)
             self.size = Vector3(*size)
         else:
-            vertices = np.array([np.array(i) for i in vertices])
-            self.center = Vector3(*np.mean(vertices, axis=0))
-            x_list = np.unique(vertices[:, 0])
-            y_list = np.unique(vertices[:, 1])
-            z_list = np.unique(vertices[:, 2])
-
-            x_size = 0 if x_list.size == 1 else np.abs(np.diff(x_list)[0])
-            y_size = 0 if y_list.size == 1 else np.abs(np.diff(y_list)[0])
-            z_size = 0 if z_list.size == 1 else np.abs(np.diff(z_list)[0])
-
-            self.size = Vector3(x_size, y_size, z_size)
+            points = np.asarray([tuple(v) for v in vertices], dtype=float)
+            lower = points.min(axis=0)
+            upper = points.max(axis=0)
+            self.center = Vector3(*((lower + upper) / 2))
+            self.size = Vector3(*(upper - lower))
 
         self.dims = dims
 
