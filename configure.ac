@@ -143,6 +143,65 @@ SWIG_CXXFLAGS=""
 AX_CHECK_COMPILE_FLAG([-fno-var-tracking], [SWIG_CXXFLAGS="-fno-var-tracking"], [], [-Werror])
 AC_SUBST(SWIG_CXXFLAGS)
 
+###########################################################################
+# Optional CUDA backend (src/cuda): a fields_backend that takes the timesteps
+# on an NVIDIA GPU.  It is compiled into libmeep and registered as "cuda".
+
+AC_ARG_WITH(cuda, [AS_HELP_STRING([--with-cuda@<:@=DIR@:>@],[build the CUDA GPU backend (CUDA toolkit in DIR)])],
+            [], [with_cuda=no])
+AC_ARG_WITH(cuda-architectures, [AS_HELP_STRING([--with-cuda-architectures=LIST],[CUDA compute capabilities to build for, e.g. "80,90" (default 80)])],
+            [cuda_architectures=$withval], [cuda_architectures=80])
+# AS_IF, not a shell if: the header and function checks AC_REQUIRE macros (EGREP, CXXCPP)
+# that later checks use even without CUDA, and AS_IF expands those before the condition
+AS_IF([test "x$with_cuda" != xno], [
+   if test "x$with_cuda" != xyes; then CUDA_HOME="$with_cuda"; fi
+   AC_PATH_PROG(NVCC, nvcc, no, [${CUDA_HOME:+$CUDA_HOME/bin:}$PATH:/usr/local/cuda/bin])
+   if test "x$NVCC" = xno; then AC_MSG_ERROR([--with-cuda: nvcc not found]); fi
+   if test -z "$CUDA_HOME"; then CUDA_HOME=`dirname $NVCC`; CUDA_HOME=`dirname $CUDA_HOME`; fi
+   CUDA_CPPFLAGS="-I$CUDA_HOME/include"
+   CUDA_LIBS="-L$CUDA_HOME/lib64 -Wl,-rpath,$CUDA_HOME/lib64 -lcudart"
+   NVCC_GENCODE=""
+   for arch in `echo "$cuda_architectures" | tr ',;' '  '`; do
+      NVCC_GENCODE="$NVCC_GENCODE -gencode=arch=compute_$arch,code=sm_$arch"
+   done
+   # the host compiler for nvcc: plain C++ even when CXX is an MPI wrapper
+   test -z "$NVCC_CCBIN" && NVCC_CCBIN=g++
+   save_CPPFLAGS=$CPPFLAGS; save_LIBS=$LIBS
+   CPPFLAGS="$CPPFLAGS $CUDA_CPPFLAGS"; LIBS="$CUDA_LIBS $LIBS"
+   AC_CHECK_HEADER(cuda_runtime.h, [], [AC_MSG_ERROR([--with-cuda: cuda_runtime.h not found])])
+   AC_CHECK_FUNC(cudaGetDeviceCount, [], [AC_MSG_ERROR([--with-cuda: cannot link with -lcudart])])
+   CPPFLAGS=$save_CPPFLAGS; LIBS=$save_LIBS
+   AC_DEFINE(HAVE_CUDA, 1, [Define if the CUDA backend is built])
+   LIBS="$CUDA_LIBS $LIBS"
+])
+
+# Optional NCCL transport for the CUDA backend: chunk boundaries between processes go from GPU to
+# GPU instead of through host buffers and MPI.
+AC_ARG_WITH(nccl, [AS_HELP_STRING([--with-nccl@<:@=DIR@:>@],[with --with-cuda and --with-mpi: exchange chunk boundaries between GPUs with NCCL (in DIR)])],
+            [], [with_nccl=no])
+AS_IF([test "x$with_nccl" != xno], [
+   if test "x$with_cuda" = xno || test "x$with_mpi" != xyes; then
+      AC_MSG_ERROR([--with-nccl requires --with-cuda and --with-mpi])
+   fi
+   NCCL_LIBS="-lnccl"
+   if test "x$with_nccl" != xyes; then
+      CUDA_CPPFLAGS="$CUDA_CPPFLAGS -I$with_nccl/include"
+      NCCL_LIBS="-L$with_nccl/lib -Wl,-rpath,$with_nccl/lib -lnccl"
+   fi
+   save_CPPFLAGS=$CPPFLAGS; save_LIBS=$LIBS
+   CPPFLAGS="$CPPFLAGS $CUDA_CPPFLAGS"; LIBS="$NCCL_LIBS $LIBS"
+   AC_CHECK_HEADER(nccl.h, [], [AC_MSG_ERROR([--with-nccl: nccl.h not found])])
+   AC_CHECK_FUNC(ncclCommInitRank, [], [AC_MSG_ERROR([--with-nccl: cannot link with -lnccl])])
+   CPPFLAGS=$save_CPPFLAGS; LIBS=$save_LIBS
+   AC_DEFINE(HAVE_NCCL, 1, [Define if the CUDA backend can exchange boundaries with NCCL])
+   LIBS="$NCCL_LIBS $LIBS"
+])
+AC_SUBST(NVCC)
+AC_SUBST(NVCC_CCBIN)
+AC_SUBST(NVCC_GENCODE)
+AC_SUBST(CUDA_CPPFLAGS)
+AM_CONDITIONAL(WITH_CUDA, test "x$with_cuda" != xno)
+
 ##############################################################################
 # More checks
 
@@ -670,6 +729,7 @@ AC_CONFIG_FILES([
 	meep-pkgconfig
 	src/Makefile
 	src/support/Makefile
+	src/cuda/Makefile
 	scheme/Makefile
 	libpympb/Makefile
 	python/Makefile

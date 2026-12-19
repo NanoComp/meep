@@ -178,6 +178,10 @@ The planewave expansion mode solver [MPB](https://mpb.readthedocs.io/en/latest/)
 
 **Note:** Meep can only link to the *serial* version of MPB.
 
+### CUDA
+
+Optionally, Meep can take its timesteps on an NVIDIA GPU, as described in [GPU Acceleration](GPU_Acceleration.md). This requires the [CUDA Toolkit](https://developer.nvidia.com/cuda-toolkit) (the `nvcc` compiler and the CUDA runtime library; Meep has been tested with CUDA 12) and, to run, an NVIDIA GPU with a driver that supports that version of the toolkit. For parallel runs that exchange data directly between GPUs, the [NCCL](https://developer.nvidia.com/nccl) library (with its headers) is also needed. Meep is then configured with the flags `--with-cuda`, `--with-cuda-architectures` and `--with-nccl` described [below](#meep). CUDA is **not required** otherwise: without these flags, Meep is built exactly as before, with no GPU code and no dependency on CUDA.
+
 Meep
 ----
 
@@ -265,6 +269,18 @@ By default, Meep's configure script tries to guess the gcc `-march` flag for the
 —
 This flag enables some experimental support for [OpenMP](https://en.wikipedia.org/wiki/OpenMP) multi-threading parallelism on multi-core machines (*instead* of MPI, or in addition to MPI if you have multiple processor cores per MPI process). When you run Meep, you should first set the environment variable `OMP_NUM_THREADS` to the number of threads you want OpenMP to use (the default is a single thread).
 
+**`--with-cuda[=dir]`**
+—
+Build the CUDA backend, which takes the timesteps on an NVIDIA GPU (see [GPU Acceleration](GPU_Acceleration.md) and [CUDA](#cuda) above). The configure script looks for `nvcc` in `dir/bin` if a directory is given (the CUDA Toolkit installation, e.g. `--with-cuda=/usr/local/cuda-12.8`), and otherwise in the `PATH` and in `/usr/local/cuda/bin`. The backend is compiled into the Meep library and selected at run time, so that a Meep built with `--with-cuda` still runs on the CPU unless a simulation asks for the GPU. The host compiler used by `nvcc` is `g++` by default, even when `CXX` is an MPI compiler wrapper; set the `NVCC_CCBIN` variable to choose another (e.g. `./configure --with-cuda NVCC_CCBIN=g++-12`). The GPU kernels are compiled without fused multiply-add instructions, so that GPU and CPU results are identical bit for bit; `make NVCC_FMAD=true` compiles them with fused multiply-adds instead (see [GPU Acceleration/Precision](GPU_Acceleration.md#precision)).
+
+**`--with-cuda-architectures=list`**
+—
+The [compute capabilities](https://developer.nvidia.com/cuda-gpus) of the GPUs to compile the CUDA backend for, as a comma-separated list without dots, e.g. `80` (the default) for NVIDIA A100 GPUs or `80,90` for A100 and H100 GPUs.
+
+**`--with-nccl[=dir]`**
+—
+With `--with-cuda` and `--with-mpi`: exchange the fields at the boundaries between processes directly between the GPUs with the [NCCL](https://developer.nvidia.com/nccl) library (see [GPU Acceleration/NCCL](GPU_Acceleration.md#nccl)), looking for its headers and library in `dir/include` and `dir/lib` if a directory is given.
+
 ### Floating-Point Precision of the Fields and Materials Arrays
 
 By default, the C++ arrays used in Meep to store the time-domain fields ($\mathbf{E}$, $\mathbf{D}$, $\mathbf{H}$, $\mathbf{B}$) and materials ($\varepsilon$, $\mu$) are defined using [double-precision floating point](https://en.wikipedia.org/wiki/Double-precision_floating-point_format). Updating the fields arrays generally dominates the computational cost of the simulation because it occurs at every voxel in the cell and at every timestep. Because [discretization errors](https://en.wikipedia.org/wiki/Discretization_error) which include the [discontinuous material interfaces](Subpixel_Smoothing.md) as well as the [numerical dispersion](https://en.wikipedia.org/wiki/Numerical_dispersion) of the Yee grid typically dominates the [floating-point roundoff error](https://en.wikipedia.org/wiki/Round-off_error), the fields and materials arrays can be defined using [single-precision floating point](https://en.wikipedia.org/wiki/Single-precision_floating-point_format) to provide a significant speedup by reducing the [memory bandwidth](https://en.wikipedia.org/wiki/Memory_bandwidth) often without any loss in simulation accuracy.
@@ -274,6 +290,8 @@ This feature requires one to pass the `--enable-single` flag to the Meep `config
 As a demonstration of the potential improvement in runtime performance, for a benchmarking experiment based on [computing the light-extraction efficiency of an OLED](https://gist.github.com/oskooi/f745c467ae54e192d5c8340eace9a780) which includes PMLs, DFT flux monitors, and Lorentzian susceptibilities (for material dispersion), the timestepping rate (s/step) for the single-precision case using 20 MPI processes was *less than half* that of double precision.
 
 Compiling with `--enable-single` will also change the type of the DFT fields arrays from double- to single-precision floating point. Reducing the floating-point precision generally does not affect the DFT accuracy and can provide a speedup to the DFT fields updates particularly when the simulation involves large-size DFT monitors with a fine frequency mesh which is typical for the [adjoint solver](Python_Tutorials/Adjoint_Solver.md). As an example, for the same OLED benchmarking test using a single thread, the time spent on the DFT fields updates was *nearly halved* when switching from double to single precision.
+
+The [CUDA backend](GPU_Acceleration.md#precision) also stores and updates the fields in single precision when Meep is compiled with `--enable-single`.
 
 ### Separating Build and Source Paths
 

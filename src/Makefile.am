@@ -21,6 +21,10 @@ vec.cpp step_generic.cpp meepgeom.cpp GDSIIgeom.cpp $(HDRS) $(BUILT_SOURCES)
 
 SUBDIRS = support
 libmeep_la_LIBADD = support/libsupport.la
+if WITH_CUDA
+SUBDIRS += cuda
+libmeep_la_LIBADD += cuda/libmeepcuda.la
+endif
 
 libmeep_la_LDFLAGS = -no-undefined -version-info @SHARED_VERSION_INFO@
 
