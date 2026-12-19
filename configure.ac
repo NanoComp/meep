@@ -541,9 +541,6 @@ AC_CHECK_FUNCS([BSDgettimeofday gettimeofday cblas_ddot cblas_daxpy jn])
 # check for restrict keyword in C++
 AC_C_RESTRICT
 
-# check for C99 _Pragma support, so that we can emit pragmas in macros
-AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[]], [[_Pragma("ivdep")]])],[],[AC_DEFINE([_Pragma],[],[define to nothing if C99 _Pragma is not supported])])
-
 ##############################################################################
 
 # checks for python
