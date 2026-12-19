@@ -477,7 +477,7 @@ class Volume:
     also accepts `center` and `size` keyword arguments. If these are specified instead of
     the volume, the library will construct a volume for you. Alternatively, you can
     pass a nonempty list of `Vector3` points as `vertices`. The volume is then the
-    smallest axis-aligned box containing all the points. The points do not define a
+    smallest axis-aligned box containing all the points. The points need not define a
     polygon. The box's center and size override any supplied `center` and `size`.
     """
 
