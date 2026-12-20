@@ -326,22 +326,12 @@ int main(int argc, char **argv) {
 
   if (!test_r_equals_zero(one)) meep::abort("error in test_r_equals_zero");
 
-  // each test compares simulations split into (min_split, max_split) chunks to an unsplit one
+  // each test compares simulations split into [min_split, max_split) chunks to an unsplit one
   if (!test_pattern(one, 2, 6)) meep::abort("error in test_pattern\n");
-  // if (!test_pattern(one, 8, 9)) meep::abort("error in crazy test_pattern\n");
-  // if (!test_pattern(one, 120, 121)) meep::abort("error in crazy test_pattern\n");
 
   if (!test_simple_periodic(one, 2, 4)) meep::abort("error in test_simple_periodic\n");
-  // if (!test_simple_periodic(one, 8, 9))
-  //  meep::abort("error in crazy test_simple_periodic\n");
-  // if (!test_simple_periodic(one, 120, 121))
-  //  meep::abort("error in crazy test_simple_periodic\n");
 
   if (!test_simple_metallic(one, 2, 5)) meep::abort("error in test_simple_metallic\n");
-  // if (!test_simple_metallic(one, 8, 9))
-  //  meep::abort("error in crazy test_simple_metallic\n");
-  // if (!test_simple_metallic(one, 120, 121))
-  //  meep::abort("error in crazy test_simple_metallic\n");
 
   if (!test_pml(one, 2, 6)) meep::abort("error in test_pml\n");
 

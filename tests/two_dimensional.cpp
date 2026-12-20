@@ -271,14 +271,10 @@ int main(int argc, char **argv) {
   if (!test_pml_te(one, 2, 4)) meep::abort("error in test_pml_te vacuum\n");
 
   if (!test_metal(one, 2, 4)) meep::abort("error in test_metal vacuum\n");
-  // if (!test_metal(one, 200)) meep::abort("error in test_metal vacuum\n");
 
   if (!test_metal(targets, 2, 5)) meep::abort("error in test_metal targets\n");
-  // if (!test_metal(targets, 60)) meep::abort("error in test_metal targets\n");
 
   if (!test_periodic(targets, 2, 5)) meep::abort("error in test_periodic targets\n");
-  // if (!test_periodic(one, 200))
-  //  meep::abort("error in test_periodic targets\n");
 
   if (!test_periodic_tm(one, 2, 4)) meep::abort("error in test_periodic_tm vacuum\n");
 
