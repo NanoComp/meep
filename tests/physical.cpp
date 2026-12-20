@@ -66,7 +66,7 @@ int radiating_3D(const double xmax) {
 
   grid_volume gv = vol3d(xmax, ymax, ymax, a);
   symmetry S = mirror(Y, gv) - mirror(Z, gv);
-  structure s(gv, one, pml(ymax / 3));
+  structure s(gv, one, pml(ymax / 3), S);
 
   fields f(&s);
   double w = 0.30;

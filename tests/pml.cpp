@@ -74,36 +74,30 @@ static complex<double> do_ft(fields &f, component c, const vec &pt, double freq)
 
 int check_pml1d(double eps(const vec &), double conductivity) {
   double freq = 1.0, dpml = 1.0;
-  double sz = 1.0 + 2 * dpml;
+  double sz1 = 1.0 + 2 * dpml;
   double sz2 = 1.0 + 2 * dpml * 2;
   complex<double> ft = 0.0, ft2 = 0.0;
   double prev_refl_const = 0.0, refl_const = 0.0;
-  vec fpt(0.5 * sz - dpml - 0.1);
+  vec fpt(0.5 * sz1 - dpml - 0.1);
   master_printf("Checking resolution convergence of 1d PML...\n");
   if (conductivity != 0) master_printf("...with conductivity %g...\n", conductivity);
   notone_val = conductivity;
+  // Fourier-transformed field at fpt for a cell of size sz with PML thickness d; the source and
+  // fpt are at the same positions for every cell size
+  auto run = [&](double res, double sz, double d) {
+    grid_volume gv = vol1d(sz, res);
+    gv.center_origin();
+    structure s(gv, eps, pml(d, Rasymp, stretch));
+    s.set_conductivity(By, notone);
+    fields f(&s);
+    gaussian_src_time src(freq, freq / 20);
+    f.add_point_source(Ex, src, vec(-0.5 * sz1 + dpml + 0.1));
+    return do_ft(f, Ex, fpt, freq);
+  };
   for (int i = 0; i < (sizeof(realnum) == sizeof(float) ? 5 : 8); i++) {
     double res = 10.0 + 10.0 * i;
-    {
-      grid_volume gv = vol1d(sz, res);
-      gv.center_origin();
-      structure s(gv, eps, pml(dpml, Rasymp, stretch));
-      s.set_conductivity(By, notone);
-      fields f(&s);
-      gaussian_src_time src(freq, freq / 20);
-      f.add_point_source(Ex, src, vec(-0.5 * sz + dpml + 0.1));
-      ft = do_ft(f, Ex, fpt, freq);
-    }
-    {
-      grid_volume gv = vol1d(sz2, res);
-      gv.center_origin();
-      structure s(gv, eps, pml(dpml * 2, Rasymp, stretch));
-      s.set_conductivity(By, notone);
-      fields f(&s);
-      gaussian_src_time src(freq, freq / 20);
-      f.add_point_source(Ex, src, vec(-0.5 * sz + dpml + 0.1));
-      ft2 = do_ft(f, Ex, fpt, freq);
-    }
+    ft = run(res, sz1, dpml);
+    ft2 = run(res, sz2, dpml * 2);
     refl_const = pow(abs(ft - ft2), 2.0) / pow(abs(ft2), 2.0);
     master_printf("refl1d:, %g, %g\n", res, refl_const);
     if (i > 0 && refl_const > prev_refl_const * pow((res - 10) / res, 8.0) * 1.1) return 1;
@@ -118,10 +112,10 @@ int check_pml2d(double eps(const vec &), component c, double conductivity, bool 
   double freq = 1.0, dpml = 1.0, sigma0 = 1.0, omega0 = 1.0, gamma0 = 0.3;
   complex<double> ft = 0.0, ft2 = 0.0;
   double prev_refl_const = 0.0, refl_const = 0.0;
-  double sxy = 4.0 + 2 * dpml;
+  double sxy1 = 4.0 + 2 * dpml;
   double sxy2 = 4.0 + 2 * dpml * 2;
   double res_step = 6.0;
-  vec fpt(0.5 * sxy - dpml - 0.1, 0);
+  vec fpt(0.5 * sxy1 - dpml - 0.1, 0);
   if (c != Ez && c != Hz) meep::abort("unimplemented component check");
   double symsign = c == Ez ? 1.0 : -1.0;
   master_printf("Checking resolution convergence of 2d %s PML...\n", c == Ez ? "TM" : "TE");
@@ -129,60 +123,34 @@ int check_pml2d(double eps(const vec &), component c, double conductivity, bool 
   if (dispersion) master_printf("...with dispersion\n");
   if (offdiag != 0) master_printf("...with offdiag %g...\n", offdiag);
   offdiag_material mat(offdiag);
+  // Fourier-transformed field at fpt, from a source at the center, for a cell of size sxy with
+  // PML thickness d
+  auto run = [&](double res, double sxy, double d) {
+    grid_volume gv = vol2d(sxy, sxy, res);
+    gv.center_origin();
+    const symmetry S =
+        offdiag != 0 ? rotate2(Z, gv) : mirror(X, gv) * symsign + mirror(Y, gv) * symsign;
+    structure s(gv, eps, pml(d, Rasymp, stretch), S);
+    if (conductivity != 0) {
+      notone_val = conductivity;
+      for (component cc : {Bx, By, Bz, Dx, Dy, Dz})
+        s.set_conductivity(cc, notone);
+    }
+    if (dispersion) {
+      notone_val = sigma0;
+      s.add_susceptibility(notone, E_stuff, lorentzian_susceptibility(omega0, gamma0));
+    }
+    if (offdiag != 0) s.set_materials(mat, false);
+    fields f(&s);
+    f.use_real_fields();
+    gaussian_src_time src(freq, freq / 20);
+    f.add_point_source(c, src, gv.center());
+    return do_ft(f, c, fpt, freq);
+  };
   for (int i = 0; i < 4; i++) {
     double res = 10.0 + res_step * i;
-    {
-      grid_volume gv = vol2d(sxy, sxy, res);
-      gv.center_origin();
-      const symmetry S =
-          offdiag != 0 ? rotate2(Z, gv) : mirror(X, gv) * symsign + mirror(Y, gv) * symsign;
-      structure s(gv, eps, pml(dpml, Rasymp, stretch), S);
-      if (conductivity != 0) {
-        notone_val = conductivity;
-        s.set_conductivity(Bx, notone);
-        s.set_conductivity(By, notone);
-        s.set_conductivity(Bz, notone);
-        s.set_conductivity(Dx, notone);
-        s.set_conductivity(Dy, notone);
-        s.set_conductivity(Dz, notone);
-      }
-      if (dispersion) {
-        notone_val = sigma0;
-        s.add_susceptibility(notone, E_stuff, lorentzian_susceptibility(omega0, gamma0));
-      }
-      if (offdiag != 0) s.set_materials(mat, false);
-      fields f(&s);
-      f.use_real_fields();
-      gaussian_src_time src(freq, freq / 20);
-      f.add_point_source(c, src, gv.center());
-      ft = do_ft(f, c, fpt, freq);
-    }
-    {
-      grid_volume gv = vol2d(sxy2, sxy2, res);
-      gv.center_origin();
-      const symmetry S =
-          offdiag != 0 ? rotate2(Z, gv) : mirror(X, gv) * symsign + mirror(Y, gv) * symsign;
-      structure s(gv, eps, pml(dpml * 2, Rasymp, stretch), S);
-      if (conductivity != 0) {
-        notone_val = conductivity;
-        s.set_conductivity(Bx, notone);
-        s.set_conductivity(By, notone);
-        s.set_conductivity(Bz, notone);
-        s.set_conductivity(Dx, notone);
-        s.set_conductivity(Dy, notone);
-        s.set_conductivity(Dz, notone);
-      }
-      if (dispersion) {
-        notone_val = sigma0;
-        s.add_susceptibility(notone, E_stuff, lorentzian_susceptibility(omega0, gamma0));
-      }
-      if (offdiag != 0) s.set_materials(mat, false);
-      fields f(&s);
-      f.use_real_fields();
-      gaussian_src_time src(freq, freq / 20);
-      f.add_point_source(c, src, gv.center());
-      ft2 = do_ft(f, c, fpt, freq);
-    }
+    ft = run(res, sxy1, dpml);
+    ft2 = run(res, sxy2, dpml * 2);
     refl_const = pow(abs(ft - ft2), 2.0) / pow(abs(ft2), 2.0);
     master_printf("refl2d:, %g, %g\n", res, refl_const);
     if (i > 0 &&

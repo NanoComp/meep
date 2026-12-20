@@ -19,6 +19,9 @@
 #include <stdlib.h>
 #include <signal.h>
 
+#include <memory>
+#include <vector>
+
 #include <meep.hpp>
 using namespace meep;
 using std::complex;
@@ -54,94 +57,129 @@ int compare_point(fields &f1, fields &f2, const vec &p, double eps = 4e-8) {
   return 1;
 }
 
-int test_simple_periodic(double eps(const vec &), int splitting) {
-  double a = 10.0;
-  double ttot = 30.0;
-
-  grid_volume gv = volcyl(1.5, 0.8, a);
-  structure s1(gv, eps, no_pml(), identity(), 0, 0.4);
-  structure s(gv, eps, no_pml(), identity(), splitting, 0.4);
-  for (int m = 0; m < 3; m++) {
-    char m_str[10];
-    snprintf(m_str, 10, "%d", m);
-    master_printf("Trying with m = %d and a splitting into %d chunks...\n", m, splitting);
-    fields f(&s, m);
-    f.use_bloch(0.0);
-    f.add_point_source(Ep, 0.7, 2.5, 0.0, 4.0, veccyl(0.5, 0.4), 1.0);
-    f.add_point_source(Ez, 0.8, 0.6, 0.0, 4.0, veccyl(0.401, 0.301), 1.0);
-    fields f1(&s1, m);
-    f1.use_bloch(0.0);
-    f1.add_point_source(Ep, 0.7, 2.5, 0.0, 4.0, veccyl(0.5, 0.4), 1.0);
-    f1.add_point_source(Ez, 0.8, 0.6, 0.0, 4.0, veccyl(0.401, 0.301), 1.0);
-    if (!compare(f1.count_volume(Ep), f.count_volume(Ep), "grid_volume")) return 0;
-    master_printf("Chunks are %g by %g\n", f.chunks[0]->gv.nr() / a, f.chunks[0]->gv.nz() / a);
-    double field_energy_check_time = 29.0;
-    while (f.time() < ttot) {
-      f.step();
-      f1.step();
-      if (!compare_point(f, f1, veccyl(0.5, 0.4))) return 0;
-      if (!compare_point(f, f1, veccyl(0.46, 0.36))) return 0;
-      if (!compare_point(f, f1, veccyl(1.0, 0.4))) return 0;
-      if (!compare_point(f, f1, veccyl(0.01, 0.02), sizeof(realnum) == sizeof(float) ? 2e-6 : 4e-8))
-        return 0;
-      if (!compare_point(f, f1, veccyl(0.601, 0.701))) return 0;
-      if (f.time() >= field_energy_check_time) {
-        if (!compare(f.field_energy(), f1.field_energy(), "   total energy")) return 0;
-        if (!compare(f.electric_energy_in_box(gv.surroundings()),
-                     f1.electric_energy_in_box(gv.surroundings()), "electric energy"))
-          return 0;
-        if (!compare(f.magnetic_energy_in_box(gv.surroundings()),
-                     f1.magnetic_energy_in_box(gv.surroundings()), "magnetic energy"))
-          return 0;
-
-        field_energy_check_time += 5.0;
+// The same simulation run unsplit (the reference) and split into each number of chunks in
+// [min_split, max_split).  All of them are stepped in lockstep, so that the reference only has
+// to be computed once for all the splittings it is compared against.
+class split_sims {
+public:
+  // make_structure(n) returns a new structure split into n chunks (n = 0 for the default)
+  template <typename MakeStructure>
+  split_sims(int min_split, int max_split, MakeStructure make_structure) {
+    structures.emplace_back(make_structure(0));
+    splittings.push_back(0);
+    for (int splitting = min_split; splitting < max_split; splitting++) {
+      structures.emplace_back(make_structure(splitting));
+      splittings.push_back(splitting);
+    }
+  }
+  // (re)create the fields of every simulation for exp(i m phi) dependence, calling setup_fields
+  // on each, and check that the split simulations have the same volume as the reference
+  template <typename SetupFields>
+  int init_fields(int m, SetupFields setup_fields, const char *description, double a,
+                  double count_volume_tol = 4e-15) {
+    sims.clear();
+    for (size_t i = 0; i < structures.size(); i++) {
+      if (i) master_printf(description, m, splittings[i]);
+      sims.emplace_back(new fields(structures[i].get(), m));
+      setup_fields(*sims.back());
+      if (i) {
+        if (!compare(ref().count_volume(Ep), sims[i]->count_volume(Ep), "grid_volume",
+                     count_volume_tol))
+          return fail(i);
+        master_printf("Chunks are %g by %g\n", sims[i]->chunks[0]->gv.nr() / a,
+                      sims[i]->chunks[0]->gv.nz() / a);
       }
     }
+    return 1;
+  }
+  fields &ref() { return *sims[0]; }
+  size_t size() const { return sims.size(); } // the split simulations are 1..size()-1
+  fields &operator[](size_t i) { return *sims[i]; }
+  void step() {
+    for (auto &f : sims)
+      f->step();
+  }
+  int fail(size_t i) const {
+    master_printf("...failed for the simulation split into %d chunks\n", splittings[i]);
+    return 0;
+  }
+
+private:
+  std::vector<std::unique_ptr<structure> > structures;
+  std::vector<std::unique_ptr<fields> > sims;
+  std::vector<int> splittings;
+};
+
+// Compare each split simulation to the reference at every time step until ttot.
+static int compare_simple(split_sims &ss, const grid_volume &gv, double ttot) {
+  fields &f1 = ss.ref();
+  double field_energy_check_time = 29.0;
+  while (f1.time() < ttot) {
+    ss.step();
+    for (size_t i = 1; i < ss.size(); i++) {
+      fields &f = ss[i];
+      if (!compare_point(f, f1, veccyl(0.5, 0.4))) return ss.fail(i);
+      if (!compare_point(f, f1, veccyl(0.46, 0.36))) return ss.fail(i);
+      if (!compare_point(f, f1, veccyl(1.0, 0.4))) return ss.fail(i);
+      if (!compare_point(f, f1, veccyl(0.01, 0.02), sizeof(realnum) == sizeof(float) ? 2e-6 : 4e-8))
+        return ss.fail(i);
+      if (!compare_point(f, f1, veccyl(0.601, 0.701))) return ss.fail(i);
+      if (f1.time() >= field_energy_check_time) {
+        if (!compare(f.field_energy(), f1.field_energy(), "   total energy")) return ss.fail(i);
+        if (!compare(f.electric_energy_in_box(gv.surroundings()),
+                     f1.electric_energy_in_box(gv.surroundings()), "electric energy"))
+          return ss.fail(i);
+        if (!compare(f.magnetic_energy_in_box(gv.surroundings()),
+                     f1.magnetic_energy_in_box(gv.surroundings()), "magnetic energy"))
+          return ss.fail(i);
+      }
+    }
+    if (f1.time() >= field_energy_check_time) field_energy_check_time += 5.0;
   }
   return 1;
 }
 
-int test_simple_metallic(double eps(const vec &), int splitting) {
+int test_simple_periodic(double eps(const vec &), int min_split, int max_split) {
   double a = 10.0;
   double ttot = 30.0;
 
   grid_volume gv = volcyl(1.5, 0.8, a);
-  structure s1(gv, eps, no_pml(), identity(), 0, 0.4);
-  structure s(gv, eps, no_pml(), identity(), splitting, 0.4);
+  split_sims ss(min_split, max_split, [&](int splitting) {
+    return new structure(gv, eps, no_pml(), identity(), splitting, 0.4);
+  });
   for (int m = 0; m < 3; m++) {
-    char m_str[10];
-    snprintf(m_str, 10, "%d", m);
-    master_printf("Metallic with m = %d and a splitting into %d chunks...\n", m, splitting);
-    fields f(&s, m);
-    f.add_point_source(Ep, 0.7, 2.5, 0.0, 4.0, veccyl(0.5, 0.4), 1.0);
-    f.add_point_source(Ez, 0.8, 0.6, 0.0, 4.0, veccyl(0.401, 0.301), 1.0);
-    fields f1(&s1, m);
-    f1.add_point_source(Ep, 0.7, 2.5, 0.0, 4.0, veccyl(0.5, 0.4), 1.0);
-    f1.add_point_source(Ez, 0.8, 0.6, 0.0, 4.0, veccyl(0.401, 0.301), 1.0);
-    if (!compare(f1.count_volume(Ep), f.count_volume(Ep), "grid_volume")) return 0;
-    master_printf("Chunks are %g by %g\n", f.chunks[0]->gv.nr() / a, f.chunks[0]->gv.nz() / a);
-    double field_energy_check_time = 29.0;
-    while (f.time() < ttot) {
-      f.step();
-      f1.step();
-      if (!compare_point(f, f1, veccyl(0.5, 0.4))) return 0;
-      if (!compare_point(f, f1, veccyl(0.46, 0.36))) return 0;
-      if (!compare_point(f, f1, veccyl(1.0, 0.4))) return 0;
-      if (!compare_point(f, f1, veccyl(0.01, 0.02), sizeof(realnum) == sizeof(float) ? 2e-6 : 4e-8))
-        return 0;
-      if (!compare_point(f, f1, veccyl(0.601, 0.701))) return 0;
-      if (f.time() >= field_energy_check_time) {
-        if (!compare(f.field_energy(), f1.field_energy(), "   total energy")) return 0;
-        if (!compare(f.electric_energy_in_box(gv.surroundings()),
-                     f1.electric_energy_in_box(gv.surroundings()), "electric energy"))
-          return 0;
-        if (!compare(f.magnetic_energy_in_box(gv.surroundings()),
-                     f1.magnetic_energy_in_box(gv.surroundings()), "magnetic energy"))
-          return 0;
+    if (!ss.init_fields(
+            m,
+            [](fields &f) {
+              f.use_bloch(0.0);
+              f.add_point_source(Ep, 0.7, 2.5, 0.0, 4.0, veccyl(0.5, 0.4), 1.0);
+              f.add_point_source(Ez, 0.8, 0.6, 0.0, 4.0, veccyl(0.401, 0.301), 1.0);
+            },
+            "Trying with m = %d and a splitting into %d chunks...\n", a))
+      return 0;
+    if (!compare_simple(ss, gv, ttot)) return 0;
+  }
+  return 1;
+}
 
-        field_energy_check_time += 5.0;
-      }
-    }
+int test_simple_metallic(double eps(const vec &), int min_split, int max_split) {
+  double a = 10.0;
+  double ttot = 30.0;
+
+  grid_volume gv = volcyl(1.5, 0.8, a);
+  split_sims ss(min_split, max_split, [&](int splitting) {
+    return new structure(gv, eps, no_pml(), identity(), splitting, 0.4);
+  });
+  for (int m = 0; m < 3; m++) {
+    if (!ss.init_fields(
+            m,
+            [](fields &f) {
+              f.add_point_source(Ep, 0.7, 2.5, 0.0, 4.0, veccyl(0.5, 0.4), 1.0);
+              f.add_point_source(Ez, 0.8, 0.6, 0.0, 4.0, veccyl(0.401, 0.301), 1.0);
+            },
+            "Metallic with m = %d and a splitting into %d chunks...\n", a))
+      return 0;
+    if (!compare_simple(ss, gv, ttot)) return 0;
   }
   return 1;
 }
@@ -154,9 +192,7 @@ int test_r_equals_zero(double eps(const vec &)) {
   grid_volume gv = volcyl(1.5, 0.8, a);
   structure s(gv, eps, no_pml(), identity(), 0, 0.4);
   for (int m = 0; m < 3; m++) {
-    char m_str[10];
-    snprintf(m_str, 10, "%d", m);
-    master_printf("Checking at r == 0 with m = %d...\n", m);
+    master_printf("Checking at r == 0 with m =%d...\n", m);
     fields f(&s, m);
     f.add_point_source(Ep, 0.7, 2.5, 0.0, 4.0, veccyl(0.5, 0.4), 1.0);
     f.add_point_source(Ez, 0.8, 0.6, 0.0, 4.0, veccyl(0.401, 0.301), 1.0);
@@ -192,47 +228,46 @@ int test_r_equals_zero(double eps(const vec &)) {
   return 1;
 }
 
-int test_pml(double eps(const vec &), int splitting) {
+int test_pml(double eps(const vec &), int min_split, int max_split) {
   double a = 8;
   double ttot = 25.0;
 
   grid_volume gv = volcyl(3.5, 10.0, a);
-  structure s1(gv, eps, pml(2.0), identity(), 0, 0.4);
-  structure s(gv, eps, pml(2.0), identity(), splitting, 0.4);
+  split_sims ss(min_split, max_split, [&](int splitting) {
+    return new structure(gv, eps, pml(2.0), identity(), splitting, 0.4);
+  });
   for (int m = 0; m < 3; m++) {
-    char m_str[10];
-    snprintf(m_str, 10, "%d", m);
-    master_printf("PML with m = %d and a splitting into %d chunks...\n", m, splitting);
-    fields f(&s, m);
-    f.add_point_source(Ep, 0.7, 2.5, 0.0, 4.0, veccyl(0.3, 7.0), 1.0);
-    f.add_point_source(Ez, 0.8, 0.6, 0.0, 4.0, veccyl(0.3, 7.0), 1.0);
-    fields f1(&s1, m);
-    f1.add_point_source(Ep, 0.7, 2.5, 0.0, 4.0, veccyl(0.3, 7.0), 1.0);
-    f1.add_point_source(Ez, 0.8, 0.6, 0.0, 4.0, veccyl(0.3, 7.0), 1.0);
-    if (!compare(f1.count_volume(Ep), f.count_volume(Ep), "grid_volume", 3e-14)) return 0;
-    master_printf("Chunks are %g by %g\n", f.chunks[0]->gv.nr() / a, f.chunks[0]->gv.nz() / a);
+    if (!ss.init_fields(
+            m,
+            [](fields &f) {
+              f.add_point_source(Ep, 0.7, 2.5, 0.0, 4.0, veccyl(0.3, 7.0), 1.0);
+              f.add_point_source(Ez, 0.8, 0.6, 0.0, 4.0, veccyl(0.3, 7.0), 1.0);
+            },
+            "PML with m = %d and a splitting into %d chunks...\n", a, 3e-14))
+      return 0;
+    fields &f1 = ss.ref();
     double field_energy_check_time = 10.0;
-    while (f.time() < ttot) {
-      f.step();
-      f1.step();
-      // f.output_real_imaginary_slices("multi");
-      // f1.output_real_imaginary_slices("single");
-      if (!compare_point(f, f1, veccyl(0.5, 7.0))) return 0;
-      if (!compare_point(f, f1, veccyl(0.46, 0.36))) return 0;
-      if (!compare_point(f, f1, veccyl(1.0, 0.4))) return 0;
-      if (!compare_point(f, f1, veccyl(0.01, 0.02))) return 0;
-      if (!compare_point(f, f1, veccyl(0.601, 0.701))) return 0;
-      if (f.time() >= field_energy_check_time) {
-        if (!compare(f.field_energy(), f1.field_energy(), "pml total energy", 1e-13)) return 0;
-        if (!compare(f.electric_energy_in_box(gv.surroundings()),
-                     f1.electric_energy_in_box(gv.surroundings()), "electric energy", 1e-13))
-          return 0;
-        if (!compare(f.magnetic_energy_in_box(gv.surroundings()),
-                     f1.magnetic_energy_in_box(gv.surroundings()), "magnetic energy", 1e-13))
-          return 0;
-
-        field_energy_check_time += 10.0;
+    while (f1.time() < ttot) {
+      ss.step();
+      for (size_t i = 1; i < ss.size(); i++) {
+        fields &f = ss[i];
+        if (!compare_point(f, f1, veccyl(0.5, 7.0))) return ss.fail(i);
+        if (!compare_point(f, f1, veccyl(0.46, 0.36))) return ss.fail(i);
+        if (!compare_point(f, f1, veccyl(1.0, 0.4))) return ss.fail(i);
+        if (!compare_point(f, f1, veccyl(0.01, 0.02))) return ss.fail(i);
+        if (!compare_point(f, f1, veccyl(0.601, 0.701))) return ss.fail(i);
+        if (f1.time() >= field_energy_check_time) {
+          if (!compare(f.field_energy(), f1.field_energy(), "pml total energy", 1e-13))
+            return ss.fail(i);
+          if (!compare(f.electric_energy_in_box(gv.surroundings()),
+                       f1.electric_energy_in_box(gv.surroundings()), "electric energy", 1e-13))
+            return ss.fail(i);
+          if (!compare(f.magnetic_energy_in_box(gv.surroundings()),
+                       f1.magnetic_energy_in_box(gv.surroundings()), "magnetic energy", 1e-13))
+            return ss.fail(i);
+        }
       }
+      if (f1.time() >= field_energy_check_time) field_energy_check_time += 10.0;
     }
   }
   return 1;
@@ -250,36 +285,36 @@ complex<double> checkers(const vec &pt) {
   return 0.0;
 }
 
-int test_pattern(double eps(const vec &), int splitting) {
+int test_pattern(double eps(const vec &), int min_split, int max_split) {
   double a = 10.0;
   grid_volume gv = volcyl(1.5, 0.8, a);
-  structure s1(gv, eps);
-  structure s(gv, eps, no_pml(), identity(), splitting);
+  split_sims ss(min_split, max_split, [&](int splitting) {
+    return new structure(gv, eps, no_pml(), identity(), splitting);
+  });
   for (int m = 0; m < 1; m++) {
-    char m_str[10];
-    snprintf(m_str, 10, "%d", m);
-    master_printf("Trying test pattern with m = %d and %d chunks...\n", m, splitting);
-    fields f(&s, m);
-    f.use_bloch(0.0);
-    fields f1(&s1, m);
-    f1.use_bloch(0.0);
-    if (!compare(f1.count_volume(Ep), f.count_volume(Ep), "grid_volume")) return 0;
-    master_printf("First chunk is %g by %g\n", f.chunks[0]->gv.nr() / a, f.chunks[0]->gv.nz() / a);
-    f1.initialize_field(Hp, checkers);
-    f.initialize_field(Hp, checkers);
-
-    f.step();
-    f1.step();
-    if (!compare_point(f, f1, veccyl(0.751, 0.401))) return 0;
-    if (!compare_point(f, f1, veccyl(0.01, 0.02))) return 0;
-    if (!compare_point(f, f1, veccyl(1.0, 0.7))) return 0;
-    if (!compare(f.field_energy(), f1.field_energy(), "   total energy")) return 0;
-    if (!compare(f.electric_energy_in_box(gv.surroundings()),
-                 f1.electric_energy_in_box(gv.surroundings()), "electric energy"))
+    if (!ss.init_fields(
+            m,
+            [](fields &f) {
+              f.use_bloch(0.0);
+              f.initialize_field(Hp, checkers);
+            },
+            "Trying test pattern with m = %d and %d chunks...\n", a))
       return 0;
-    if (!compare(f.magnetic_energy_in_box(gv.surroundings()),
-                 f1.magnetic_energy_in_box(gv.surroundings()), "magnetic energy"))
-      return 0;
+    ss.step();
+    fields &f1 = ss.ref();
+    for (size_t i = 1; i < ss.size(); i++) {
+      fields &f = ss[i];
+      if (!compare_point(f, f1, veccyl(0.751, 0.401))) return ss.fail(i);
+      if (!compare_point(f, f1, veccyl(0.01, 0.02))) return ss.fail(i);
+      if (!compare_point(f, f1, veccyl(1.0, 0.7))) return ss.fail(i);
+      if (!compare(f.field_energy(), f1.field_energy(), "   total energy")) return ss.fail(i);
+      if (!compare(f.electric_energy_in_box(gv.surroundings()),
+                   f1.electric_energy_in_box(gv.surroundings()), "electric energy"))
+        return ss.fail(i);
+      if (!compare(f.magnetic_energy_in_box(gv.surroundings()),
+                   f1.magnetic_energy_in_box(gv.surroundings()), "magnetic energy"))
+        return ss.fail(i);
+    }
   }
   return 1;
 }
@@ -291,27 +326,24 @@ int main(int argc, char **argv) {
 
   if (!test_r_equals_zero(one)) meep::abort("error in test_r_equals_zero");
 
-  for (int s = 2; s < 6; s++)
-    if (!test_pattern(one, s)) meep::abort("error in test_pattern\n");
-  // if (!test_pattern(one, 8)) meep::abort("error in crazy test_pattern\n");
-  // if (!test_pattern(one, 120)) meep::abort("error in crazy test_pattern\n");
+  // each test compares simulations split into (min_split, max_split) chunks to an unsplit one
+  if (!test_pattern(one, 2, 6)) meep::abort("error in test_pattern\n");
+  // if (!test_pattern(one, 8, 9)) meep::abort("error in crazy test_pattern\n");
+  // if (!test_pattern(one, 120, 121)) meep::abort("error in crazy test_pattern\n");
 
-  for (int s = 2; s < 4; s++)
-    if (!test_simple_periodic(one, s)) meep::abort("error in test_simple_periodic\n");
-  // if (!test_simple_periodic(one, 8))
+  if (!test_simple_periodic(one, 2, 4)) meep::abort("error in test_simple_periodic\n");
+  // if (!test_simple_periodic(one, 8, 9))
   //  meep::abort("error in crazy test_simple_periodic\n");
-  // if (!test_simple_periodic(one, 120))
+  // if (!test_simple_periodic(one, 120, 121))
   //  meep::abort("error in crazy test_simple_periodic\n");
 
-  for (int s = 2; s < 5; s++)
-    if (!test_simple_metallic(one, s)) meep::abort("error in test_simple_metallic\n");
-  // if (!test_simple_metallic(one, 8))
+  if (!test_simple_metallic(one, 2, 5)) meep::abort("error in test_simple_metallic\n");
+  // if (!test_simple_metallic(one, 8, 9))
   //  meep::abort("error in crazy test_simple_metallic\n");
-  // if (!test_simple_metallic(one, 120))
+  // if (!test_simple_metallic(one, 120, 121))
   //  meep::abort("error in crazy test_simple_metallic\n");
 
-  for (int s = 2; s < 6; s++)
-    if (!test_pml(one, s)) meep::abort("error in test_pml\n");
+  if (!test_pml(one, 2, 6)) meep::abort("error in test_pml\n");
 
   return 0;
 }
