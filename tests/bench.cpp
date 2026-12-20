@@ -228,7 +228,7 @@ bench bench_3d_periodic(const double xmax, const double ymax, const double zmax,
   fields f(&s);
   if (xmax == 0) f.use_bloch(X, 0.0);
   if (ymax == 0) f.use_bloch(Y, 0.0);
-  if (ymax == 0) f.use_bloch(Z, 0.0);
+  if (zmax == 0) f.use_bloch(Z, 0.0);
   f.add_point_source(Ez, 0.8, 0.6, 0.0, 4.0, vec(xmax * .5, ymax * .5, zmax * .5));
 
   while (f.time() < f.last_source_time())

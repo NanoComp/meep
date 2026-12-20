@@ -52,8 +52,6 @@ int compare(double a, double b, double eps, double thresh, const char *n) {
   }
 }
 
-static inline double min(double a, double b) { return (a < b) ? a : b; }
-
 int flux_1d(const double zmax, double eps(const vec &)) {
   const double a = 10.0;
 
@@ -66,7 +64,7 @@ int flux_1d(const double zmax, double eps(const vec &)) {
   flux_vol *left = f.add_flux_plane(vec(zmax / 3.0), vec(zmax / 3.0));
   flux_vol *right = f.add_flux_plane(vec(zmax * 2.0 / 3.0), vec(zmax * 2.0 / 3.0));
 
-  const double ttot = min(10.0 + 1e5 / zmax, f.last_source_time());
+  const double ttot = std::min(10.0 + 1e5 / zmax, f.last_source_time());
 
   f.step();
   grid_volume mid = volone(zmax / 3, a);
@@ -180,10 +178,9 @@ int flux_2d(const double xmax, const double ymax, double eps(const vec &)) {
      around the source...should be positive and equal */
   volume box1(vec(xmax / 6 - 0.4, ymax / 6 - 0.2), vec(xmax / 6 + 0.6, ymax / 6 + 0.8));
   volume box2(vec(xmax / 6 - 0.9, ymax / 6 - 0.7), vec(xmax / 6 + 1.1, ymax / 6 + 1.3));
-  int Nfreq = 10;
-  double freq_array[] = {0.230, 0.232, 0.238, 0.241, 0.248, 0.254, 0.256, 0.265, 0.269, 0.270};
-  // workaround for C++98 which does not support list initialization
-  const std::vector<double> freq(freq_array, freq_array + sizeof(freq_array) / sizeof(double));
+  const std::vector<double> freq = {0.230, 0.232, 0.238, 0.241, 0.248,
+                                    0.254, 0.256, 0.265, 0.269, 0.270};
+  const int Nfreq = freq.size();
   dft_flux flux1 = f.add_dft_flux_box(box1, freq);
   dft_flux flux2 = f.add_dft_flux_box(box2, freq);
 
@@ -231,7 +228,7 @@ int flux_cyl(const double rmax, const double zmax, double eps(const vec &), int 
   master_printf("\nFlux_cyl(%g,%g) test...\n", rmax, zmax);
 
   grid_volume gv = volcyl(rmax, zmax, a);
-  structure s(gv, eps, pml(0.5), identity(), 0, min(0.5, 1 / (abs(m) + 0.5)));
+  structure s(gv, eps, pml(0.5), identity(), 0, std::min(0.5, 1 / (abs(m) + 0.5)));
 
   fields f(&s, m);
   // f.use_real_fields();

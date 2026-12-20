@@ -6,18 +6,20 @@ using std::complex;
 const double diameter = 0.8;
 const double r = diameter * 0.5;
 
+// square lattice (period 1) of air holes in a dielectric, centered on the cell center.
+// This is called many times during subpixel averaging, so keep it cheap.
 double holey_2d(const vec &xx) {
-  const grid_volume gv = vol2d(2.0, 1.0, 100.0);
-  vec p = xx - gv.center();
-  while (p.x() < -0.5)
-    p += vec(1.0, 0);
-  while (p.x() > 0.5)
-    p -= vec(1.0, 0);
-  while (p.y() < -0.5)
-    p += vec(0, 1.0);
-  while (p.y() > 0.5)
-    p -= vec(0, 1.0);
-  if (fabs(p & p) < r * r - 1e-12) return 1.0;
+  static const vec center = vol2d(2.0, 1.0, 100.0).center();
+  double px = xx.x() - center.x(), py = xx.y() - center.y();
+  while (px < -0.5)
+    px += 1.0;
+  while (px > 0.5)
+    px -= 1.0;
+  while (py < -0.5)
+    py += 1.0;
+  while (py > 0.5)
+    py -= 1.0;
+  if (fabs(px * px + py * py) < r * r - 1e-12) return 1.0;
   return 12.0;
 }
 
