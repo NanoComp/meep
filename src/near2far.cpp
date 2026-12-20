@@ -580,6 +580,7 @@ dft_near2far fields::add_dft_near2far(const volume_list *where, const double *fr
   int periodic_n[2] = {0, 0};
   double periodic_k[2] = {0, 0}, period[2] = {0, 0};
 
+  const volume_list *previous = nullptr;
   for (const volume_list *w = where; w; w = w->next) {
     everywhere = everywhere | where->v;
     direction nd = component_direction(w->c);
@@ -589,8 +590,12 @@ dft_near2far fields::add_dft_near2far(const volume_list *where, const double *fr
 
     double weps = real(get_eps(w->v.center()));
     double wmu = real(get_mu(w->v.center()));
-    if (w != where && !(approxeq(eps, weps) && approxeq(mu, wmu)))
-      meep::abort("dft_near2far requires surfaces in a homogeneous medium");
+    if (previous && !(approxeq(eps, weps) && approxeq(mu, wmu)))
+      meep::abort("dft_near2far requires surfaces in a homogeneous medium. "
+                  "The surface center %s has epsilon=%.12g, mu=%.12g, "
+                  "while the surface center %s has epsilon=%.12g, mu=%.12g.",
+                  previous->v.center().str(), eps, mu, w->v.center().str(), weps, wmu);
+    previous = w;
     eps = weps;
     mu = wmu;
 

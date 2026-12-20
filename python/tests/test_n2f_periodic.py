@@ -7,6 +7,34 @@ import meep as mp
 
 
 class TestNear2FarPeriodicBoundaries(unittest.TestCase):
+    @unittest.skipIf(mp.count_processors() > 1, "Meep aborts MPI on runtime errors")
+    def test_near2far_mismatched_media(self):
+        sim = mp.Simulation(
+            cell_size=mp.Vector3(4, 4),
+            resolution=10,
+            sources=[mp.Source(mp.GaussianSource(1, fwidth=1), mp.Ez, mp.Vector3())],
+            geometry=[
+                mp.Block(
+                    center=mp.Vector3(-1),
+                    size=mp.Vector3(2, mp.inf, mp.inf),
+                    material=mp.Medium(epsilon=4),
+                )
+            ],
+        )
+        sim.add_near2far(
+            1,
+            0,
+            1,
+            mp.Near2FarRegion(center=mp.Vector3(-1), size=mp.Vector3(y=2)),
+            mp.Near2FarRegion(center=mp.Vector3(1), size=mp.Vector3(y=2)),
+        )
+        with self.assertRaisesRegex(RuntimeError, "homogeneous medium") as error:
+            sim.run(until=1)
+
+        message = str(error.exception)
+        self.assertRegex(message, r"center \{-1[^}]*\} has epsilon=4, mu=1")
+        self.assertRegex(message, r"center \{1[^}]*\} has epsilon=1, mu=1")
+
     def test_near2far_periodic(self):
         dpml = 1.0  # PML thickness
         dsub = 3.0  # substrate thickness
