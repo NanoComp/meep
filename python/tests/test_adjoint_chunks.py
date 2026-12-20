@@ -109,6 +109,53 @@ def _gradient(num_chunks):
 
 
 class TestAdjointChunks(unittest.TestCase):
+    @unittest.skipUnless(mp.count_processors() >= 2, "requires two MPI ranks")
+    def test_fourier_source_across_chunk_boundary(self):
+        """Rank 0 must receive an Ex source even though only rank 1 owns the monitor."""
+        for frequencies in ([1.0], [0.9, 1.1]):
+            for components in ([mp.Ex], [mp.Ex, mp.Ey, mp.Ez]):
+                with self.subTest(frequencies=frequencies, components=components):
+                    self._check_fourier_source(frequencies, components)
+
+    def _check_fourier_source(self, frequencies, components):
+        resolution = 8
+        sim = mp.Simulation(
+            cell_size=mp.Vector3(2, 2, 2),
+            resolution=resolution,
+            chunk_layout=mp.BinaryPartition(data=[(mp.Z, 0), 0, 1]),
+            sources=[
+                mp.Source(
+                    mp.GaussianSource(1, fwidth=0.5), mp.Ex, center=mp.Vector3(z=-0.5)
+                )
+            ],
+        )
+        # Interpolation from the first voxel above the split puts part of
+        # the adjoint source on the z=0 Yee plane owned by rank 0 (#2839).
+        half_pixel = 0.5 / resolution
+        volume = mp.Volume(
+            center=mp.Vector3(z=half_pixel), size=mp.Vector3(1, 1, 0)
+        )
+        monitors = [
+            mpa.FourierFields(sim, volume, component, yee_grid=False)
+            for component in components
+        ]
+        for monitor in monitors:
+            monitor.register_monitors(frequencies)
+        sim.run(until=12)
+        sources = []
+        for monitor in monitors:
+            sources.extend(monitor.place_adjoint_source(np.ones_like(monitor())))
+        sim.restart_fields()
+        sim.clear_dft_monitors()
+        sim.change_sources(sources)
+        sim.run(until=sim.fields.dt)
+        # Dropping the transferred source would also avoid the MPI abort.
+        field = sim.get_field_point(mp.Ex, mp.Vector3(x=half_pixel))
+        self.assertGreater(abs(field), 0)
+        if mp.Ey in components:
+            field = sim.get_field_point(mp.Ey, mp.Vector3(y=half_pixel))
+            self.assertGreater(abs(field), 0)
+
     def test_gradient_independent_of_chunk_division(self):
         # Both counts are >= the process count, so this is a genuine change of
         # chunk division in serial and under MPI alike.

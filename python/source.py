@@ -1111,7 +1111,13 @@ class IndexedSource(Source):
         self.needs_boundary_fix = needs_boundary_fix
 
     def add_source(self, sim):
-        sim.fields.register_src_time(self.src.swigobj)
+        # Only sources exchanged between chunks need globally consistent IDs.
+        # Local-only sources can differ in number and order between MPI ranks.
+        if self.needs_boundary_fix:
+            sim.fields.register_src_time(self.src.swigobj)
+        if self.srcdata is None:
+            # This rank has no monitor points, but may receive boundary points.
+            return
         sim.fields.add_srcdata(
             self.srcdata,
             self.src.swigobj,
