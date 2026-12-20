@@ -132,9 +132,7 @@ class TestAdjointChunks(unittest.TestCase):
         # Interpolation from the first voxel above the split puts part of
         # the adjoint source on the z=0 Yee plane owned by rank 0 (#2839).
         half_pixel = 0.5 / resolution
-        volume = mp.Volume(
-            center=mp.Vector3(z=half_pixel), size=mp.Vector3(1, 1, 0)
-        )
+        volume = mp.Volume(center=mp.Vector3(z=half_pixel), size=mp.Vector3(1, 1, 0))
         monitors = [
             mpa.FourierFields(sim, volume, component, yee_grid=False)
             for component in components
