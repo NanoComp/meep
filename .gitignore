@@ -49,9 +49,9 @@ test-driver
 
 # other generated files
 gen-ctl-io
-ctl-io.c
 ctl-io.h
 *.coverage
+python/.coverage.*
 doc/site
 scheme/ctl-io.cpp
 scheme/ctl-io.i
@@ -83,12 +83,9 @@ python/mpb.py
 # test programs
 tests/2D_convergence
 tests/aniso_disp
-tests/aniso_disp.log
-tests/aniso_disp.trs
 tests/array-slice-ll
 tests/bench
 tests/bessel
-tests/bench.log
 tests/bragg_transmission
 tests/convergence_cyl_waveguide
 tests/cyl-ellipsoid-ll
@@ -96,7 +93,6 @@ tests/cylindrical
 tests/dump_load
 tests/flux
 tests/gaussianbeam
-tests/gdsII-3d
 tests/h5test
 tests/harmonics
 tests/integrate
@@ -110,22 +106,22 @@ tests/stress_tensor
 tests/symmetry
 tests/three_d
 tests/two_dimensional
-tests/wvg-taper
 tests/*.trs
 tests/*.log
 tests/*.h5
 !tests/*ref.h5
-tests/latest_output
+tests/*.dac
+tests/*.done
 
 # python tests
 python/tests/*.log
 python/tests/*.trs
-python/examples/*.trs
 python/*.h5
 python/*.log
 python/*.bak
 
 # output files
+debug_out_*
 scheme/examples/*.h5
 scheme/examples/*.png
 python/examples/*.h5
