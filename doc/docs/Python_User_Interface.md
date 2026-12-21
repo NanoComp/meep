@@ -4824,7 +4824,7 @@ The index of the GPU that every process uses. By default, each MPI process uses 
 
 **`MEEP_CUDA_TRANSPORT`**
 —
-`mpi` makes a CUDA backend built with `--with-nccl` exchange the fields between processes through MPI instead of NCCL (see [GPU Acceleration](GPU_Acceleration.md#nccl)).
+`mpi` makes a GPU backend built with `--with-nccl` or `--with-rccl` exchange the fields between processes through MPI instead of NCCL or RCCL (see [GPU Acceleration](GPU_Acceleration.md#nccl)).
 
 **`MEEP_CUDA_OVERLAP`**
 —

@@ -224,14 +224,23 @@ AC_SUBST(HIP_OFFLOAD)
 AM_CONDITIONAL(HIP_AMD, test "x$HIP_PLATFORM" = xamd)
 
 # Optional NCCL transport for the GPU backend: chunk boundaries between processes go from GPU to
-# GPU instead of through host buffers and MPI.  RCCL provides the NCCL API for AMD GPUs.
-AC_ARG_WITH(nccl, [AS_HELP_STRING([--with-nccl@<:@=DIR@:>@],[with --with-cuda or --with-hip, and --with-mpi: exchange chunk boundaries between GPUs with NCCL, or RCCL for AMD GPUs (in DIR)])],
+# GPU instead of through host buffers and MPI.  For AMD GPUs it is RCCL (--with-rccl), which
+# provides the NCCL API: the backend uses either library through the same code.
+AC_ARG_WITH(nccl, [AS_HELP_STRING([--with-nccl@<:@=DIR@:>@],[with --with-cuda and --with-mpi: exchange chunk boundaries between GPUs with NCCL (in DIR)])],
             [], [with_nccl=no])
+AC_ARG_WITH(rccl, [AS_HELP_STRING([--with-rccl@<:@=DIR@:>@],[with --with-hip and --with-mpi: exchange chunk boundaries between AMD GPUs with RCCL (in DIR)])],
+            [], [with_rccl=no])
+nccl=nccl
+if test "x$HIP_PLATFORM" = xamd; then
+   if test "x$with_nccl" != xno; then AC_MSG_ERROR([--with-nccl: use --with-rccl for AMD GPUs]); fi
+   nccl=rccl; with_nccl=$with_rccl
+elif test "x$with_rccl" != xno; then
+   AC_MSG_ERROR([--with-rccl requires --with-hip for AMD GPUs (NVIDIA GPUs use --with-nccl)])
+fi
 AS_IF([test "x$with_nccl" != xno], [
    if test "x$with_cuda$with_hip" = xnono || test "x$with_mpi" != xyes; then
-      AC_MSG_ERROR([--with-nccl requires --with-cuda or --with-hip, and --with-mpi])
+      AC_MSG_ERROR([--with-$nccl requires --with-cuda or --with-hip, and --with-mpi])
    fi
-   nccl=nccl; test "x$HIP_PLATFORM" = xamd && nccl=rccl
    NCCL_LIBS="-l$nccl"
    if test "x$with_nccl" != xyes; then
       CUDA_CPPFLAGS="$CUDA_CPPFLAGS -I$with_nccl/include"
@@ -240,9 +249,9 @@ AS_IF([test "x$with_nccl" != xno], [
    save_CPPFLAGS=$CPPFLAGS; save_LIBS=$LIBS
    CPPFLAGS="$CPPFLAGS $CUDA_CPPFLAGS"; LIBS="$NCCL_LIBS $LIBS"
    AS_IF([test $nccl = rccl],
-         [AC_CHECK_HEADER(rccl/rccl.h, [], [AC_MSG_ERROR([--with-nccl: rccl/rccl.h not found])])],
+         [AC_CHECK_HEADER(rccl/rccl.h, [], [AC_MSG_ERROR([--with-rccl: rccl/rccl.h not found])])],
          [AC_CHECK_HEADER(nccl.h, [], [AC_MSG_ERROR([--with-nccl: nccl.h not found])])])
-   AC_CHECK_FUNC(ncclCommInitRank, [], [AC_MSG_ERROR([--with-nccl: cannot link with -l$nccl])])
+   AC_CHECK_FUNC(ncclCommInitRank, [], [AC_MSG_ERROR([--with-$nccl: cannot link with -l$nccl])])
    CPPFLAGS=$save_CPPFLAGS; LIBS=$save_LIBS
    AC_DEFINE(HAVE_NCCL, 1, [Define if the GPU backend can exchange boundaries with NCCL or RCCL])
    LIBS="$NCCL_LIBS $LIBS"

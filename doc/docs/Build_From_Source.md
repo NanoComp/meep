@@ -180,7 +180,7 @@ The planewave expansion mode solver [MPB](https://mpb.readthedocs.io/en/latest/)
 
 ### CUDA
 
-Optionally, Meep can take its timesteps on an NVIDIA GPU, as described in [GPU Acceleration](GPU_Acceleration.md). This requires the [CUDA Toolkit](https://developer.nvidia.com/cuda-toolkit) (the `nvcc` compiler and the CUDA runtime library; Meep has been tested with CUDA 12) and, to run, an NVIDIA GPU with a driver that supports that version of the toolkit. For parallel runs that exchange data directly between GPUs, the [NCCL](https://developer.nvidia.com/nccl) library (with its headers) is also needed. Meep is then configured with the flags `--with-cuda`, `--with-cuda-architectures` and `--with-nccl` described [below](#meep). CUDA is **not required** otherwise: without these flags, Meep is built exactly as before, with no GPU code and no dependency on CUDA. For AMD GPUs, the same backend is built with HIP instead: this requires [ROCm](https://rocm.docs.amd.com/) (`hipcc` and the HIP runtime; Meep has been tested with ROCm 6.4), and for parallel runs [RCCL](https://github.com/ROCm/rccl), with the flags `--with-hip`, `--with-hip-architectures` and `--with-nccl`.
+Optionally, Meep can take its timesteps on an NVIDIA GPU, as described in [GPU Acceleration](GPU_Acceleration.md). This requires the [CUDA Toolkit](https://developer.nvidia.com/cuda-toolkit) (the `nvcc` compiler and the CUDA runtime library; Meep has been tested with CUDA 12) and, to run, an NVIDIA GPU with a driver that supports that version of the toolkit. For parallel runs that exchange data directly between GPUs, the [NCCL](https://developer.nvidia.com/nccl) library (with its headers) is also needed. Meep is then configured with the flags `--with-cuda`, `--with-cuda-architectures` and `--with-nccl` described [below](#meep). CUDA is **not required** otherwise: without these flags, Meep is built exactly as before, with no GPU code and no dependency on CUDA. For AMD GPUs, the same backend is built with HIP instead: this requires [ROCm](https://rocm.docs.amd.com/) (`hipcc` and the HIP runtime; Meep has been tested with ROCm 6.4), and for parallel runs [RCCL](https://github.com/ROCm/rccl), with the flags `--with-hip`, `--with-hip-architectures` and `--with-rccl`.
 
 Meep
 ----
@@ -287,7 +287,11 @@ The AMD GPU architectures to compile the HIP backend for, as a comma-separated l
 
 **`--with-nccl[=dir]`**
 —
-With `--with-cuda` or `--with-hip`, and `--with-mpi`: exchange the fields at the boundaries between processes directly between the GPUs with the [NCCL](https://developer.nvidia.com/nccl) library (with HIP for AMD GPUs, [RCCL](https://github.com/ROCm/rccl)) (see [GPU Acceleration/NCCL](GPU_Acceleration.md#nccl)), looking for its headers and library in `dir/include` and `dir/lib` if a directory is given.
+With `--with-cuda` and `--with-mpi`: exchange the fields at the boundaries between processes directly between the GPUs with the [NCCL](https://developer.nvidia.com/nccl) library (see [GPU Acceleration/NCCL](GPU_Acceleration.md#nccl)), looking for its headers and library in `dir/include` and `dir/lib` if a directory is given.
+
+**`--with-rccl[=dir]`**
+—
+With `--with-hip` and `--with-mpi`: the same for AMD GPUs, with [RCCL](https://github.com/ROCm/rccl), AMD's implementation of the NCCL library.
 
 ### Floating-Point Precision of the Fields and Materials Arrays
 

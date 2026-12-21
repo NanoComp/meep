@@ -82,7 +82,7 @@ jobs:
       run: |
         autoreconf --verbose --install --symlink --force
         ./configure --enable-maintainer-mode --with-mpi --without-python --without-scheme --with-hdf5 \
-          --with-hip=/opt/rocm --with-hip-architectures=gfx90a,gfx942 --with-nccl \
+          --with-hip=/opt/rocm --with-hip-architectures=gfx90a,gfx942 --with-rccl \
           CC=mpicc CXX=mpic++ CPPFLAGS=-I/usr/include/hdf5/openmpi LDFLAGS=-L/usr/lib/x86_64-linux-gnu/hdf5/openmpi
         grep -E 'define HAVE_(CUDA|HIP|NCCL)' config.h
 
