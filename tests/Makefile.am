@@ -100,6 +100,9 @@ dist_noinst_DATA = cyl-ellipsoid-eps-ref.h5 array-slice-ll-ref.h5
 
 TESTS = aniso_disp backend_contract bench bessel bragg_transmission convergence_cyl_waveguide cylindrical dump_load flux gaussianbeam harmonics integrate known_results near2far one_dimensional physical stress_tensor symmetry three_d two_dimensional 2D_convergence h5test pml
 
+# the GPU backend libraries of this build (see src/backend.cpp)
+TESTS_ENVIRONMENT = export MEEP_BACKEND_PATH="$(abs_top_builddir)/src/cuda/.libs:$(abs_top_builddir)/src/hip/.libs$${MEEP_BACKEND_PATH:+:$$MEEP_BACKEND_PATH}";
+
 if WITH_MPI
   LOG_COMPILER = $(RUNCODE)
 else

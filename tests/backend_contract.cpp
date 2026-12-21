@@ -17,13 +17,16 @@
 
 /* Contract tests for the optional backend interface (src/meep/backend.hpp), run with the
    reference "mock" backends, which keep their data away from the host between calls, and with
-   the "cuda" backend when it is built. Every result must be bitwise identical to running
-   without a backend. */
+   the GPU backends of this build that find their GPU. Every result must be bitwise identical to
+   running without a backend. */
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include <algorithm>
+#include <stdexcept>
+#include <string>
 #include <vector>
 
 #include <meep.hpp>
@@ -91,14 +94,26 @@ static bool same_results(const run_result &a, const run_result &b) {
   return same(a.final_field, b.final_field);
 }
 
-// the backends under test: the mocks, and the GPU backend if this build has it
+// the backends under test: the mocks, and the GPU backends of this build that find their GPU (a
+// build can have both "cuda" and "hip", and a machine one kind of GPU)
 static vector<const char *> backends_under_test() {
-  vector<const char *> b = {"mock", "mock-probes"};
-  for (const std::string &name : registered_backends())
-    if (name == "cuda")
-      b.push_back("cuda");
-    else if (name == "hip")
-      b.push_back("hip");
+  static vector<const char *> b;
+  if (!b.empty()) return b;
+  b = {"mock", "mock-probes"};
+  const vector<std::string> names = registered_backends();
+  for (const char *gpu : {"cuda", "hip"}) {
+    if (std::find(names.begin(), names.end(), gpu) == names.end()) continue;
+    try {
+      structure s(cell2d(1.0, 1.0), eps_slab);
+      fields f(&s);
+      f.use_backend(gpu);
+      f.step();
+      b.push_back(gpu);
+    }
+    catch (const std::runtime_error &e) {
+      master_printf("skipped: %s (%s)\n", gpu, e.what());
+    }
+  }
   return b;
 }
 

@@ -9,7 +9,7 @@ Meep can take its timesteps on an NVIDIA GPU with an optional **CUDA backend**. 
 Running on the GPU
 ------------------
 
-The backend is part of Meep when it is configured with `--with-cuda` (see [Build From Source](Build_From_Source.md#cuda)). To run a simulation on the GPU, pass `backend="cuda"` to the [`Simulation`](Python_User_Interface.md#the-simulation-class) constructor:
+The backend is part of Meep when it is configured with `--with-cuda` (see [Build From Source](Build_From_Source.md#cuda)), and of the Linux wheels on PyPI (`pip install pymeep`), which need only an NVIDIA driver to use it. It is a library of its own, which Meep loads when a simulation first asks for it, so Meep itself does not depend on CUDA. To run a simulation on the GPU, pass `backend="cuda"` to the [`Simulation`](Python_User_Interface.md#the-simulation-class) constructor:
 
 ```py
 sim = mp.Simulation(cell_size=cell, resolution=20, geometry=geometry, sources=sources,
@@ -163,7 +163,7 @@ The GPU pays off most for large simulations. For example, a 3d simulation of 200
 AMD GPUs (HIP)
 --------------
 
-The same backend can be built with [HIP](https://rocm.docs.amd.com/projects/HIP/en/latest/) for AMD GPUs, by configuring Meep with `--with-hip` instead of `--with-cuda` (see [Build From Source](Build_From_Source.md#cuda)). The backends are then named `"hip"` and `"hip-single"`, and the rest of this page applies to them, with [RCCL](https://github.com/ROCm/rccl) (`--with-rccl`) in place of NCCL (`--with-nccl`), `HIP_VISIBLE_DEVICES` in place of `CUDA_VISIBLE_DEVICES`, and `make HIP_FP_CONTRACT=fast` in place of `make NVCC_FMAD=true`. It has been tested on AMD Instinct MI300X GPUs with ROCm 6.4: if Meep is compiled in double precision (the default), the default HIP backend `"hip"` gives results identical bit for bit to those of the CPU code, as `"cuda"` does.
+The same backend can be built with [HIP](https://rocm.docs.amd.com/projects/HIP/en/latest/) for AMD GPUs, by configuring Meep with `--with-hip`, alone or together with `--with-cuda` (see [Build From Source](Build_From_Source.md#cuda)); the x86_64 Linux wheels on PyPI include it too, and need the ROCm 7 runtime on the library path (e.g. `/opt/rocm/lib`) to use it. The backends are named `"hip"` and `"hip-single"`, and the rest of this page applies to them, with [RCCL](https://github.com/ROCm/rccl) (`--with-rccl`) in place of NCCL (`--with-nccl`), `HIP_VISIBLE_DEVICES` in place of `CUDA_VISIBLE_DEVICES`, and `make HIP_FP_CONTRACT=fast` in place of `make NVCC_FMAD=true`. It has been tested on AMD Instinct MI300X GPUs with ROCm 6.4: if Meep is compiled in double precision (the default), the default HIP backend `"hip"` gives results identical bit for bit to those of the CPU code, as `"cuda"` does.
 
 The Backend Interface
 ---------------------

@@ -144,8 +144,12 @@ AX_CHECK_COMPILE_FLAG([-fno-var-tracking], [SWIG_CXXFLAGS="-fno-var-tracking"], 
 AC_SUBST(SWIG_CXXFLAGS)
 
 ###########################################################################
-# Optional CUDA backend (src/cuda): a fields_backend that takes the timesteps
-# on an NVIDIA GPU.  It is compiled into libmeep and registered as "cuda".
+# Optional GPU backends (src/cuda): fields_backends that take the timesteps on a GPU.  Each is a
+# library of its own, which libmeep loads the first time a simulation asks for one of its
+# backends (src/backend.cpp), so that libmeep itself never depends on a GPU runtime: --with-cuda
+# builds meep-cuda.so (backends "cuda" and "cuda-single") with nvcc, and --with-hip builds
+# meep-hip.so ("hip" and "hip-single") from the same sources with hipcc (src/hip).  Both can be
+# built together.
 
 AC_ARG_WITH(cuda, [AS_HELP_STRING([--with-cuda@<:@=DIR@:>@],[build the CUDA GPU backend (CUDA toolkit in DIR)])],
             [], [with_cuda=no])
@@ -172,100 +176,125 @@ AS_IF([test "x$with_cuda" != xno], [
    if test "x$NVCC" = xno; then AC_MSG_ERROR([--with-cuda: nvcc not found]); fi
    if test -z "$CUDA_HOME"; then CUDA_HOME=`dirname $NVCC`; CUDA_HOME=`dirname $CUDA_HOME`; fi
    CUDA_CPPFLAGS="-I$CUDA_HOME/include"
-   CUDA_LIBS="-L$CUDA_HOME/lib64 -Wl,-rpath,$CUDA_HOME/lib64 -lcudart"
+   # the static CUDA runtime: the library needs only the NVIDIA driver to run
+   CUDA_LIBS="-L$CUDA_HOME/lib64 -lcudart_static -ldl -lrt -lpthread"
    # the host compiler for nvcc: plain C++ even when CXX is an MPI wrapper
    test -z "$NVCC_CCBIN" && NVCC_CCBIN=g++
    save_CPPFLAGS=$CPPFLAGS; save_LIBS=$LIBS
    CPPFLAGS="$CPPFLAGS $CUDA_CPPFLAGS"; LIBS="$CUDA_LIBS $LIBS"
    AC_CHECK_HEADER(cuda_runtime.h, [], [AC_MSG_ERROR([--with-cuda: cuda_runtime.h not found])])
-   AC_CHECK_FUNC(cudaGetDeviceCount, [], [AC_MSG_ERROR([--with-cuda: cannot link with -lcudart])])
+   AC_LANG_PUSH([C++])
+   AC_CHECK_FUNC(cudaGetDeviceCount, [], [AC_MSG_ERROR([--with-cuda: cannot link with -lcudart_static])])
+   AC_LANG_POP([C++])
    CPPFLAGS=$save_CPPFLAGS; LIBS=$save_LIBS
-   AC_DEFINE(HAVE_CUDA, 1, [Define if the GPU backend (src/cuda) is built, with CUDA or HIP])
-   LIBS="$CUDA_LIBS $LIBS"
 ])
-
-###########################################################################
-# The same GPU backend built with HIP (src/cuda/cuda_hip.hpp), for AMD GPUs, registered as "hip".
-# With HIP_PLATFORM=nvidia, hipcc builds it for NVIDIA GPUs through CUDA, which tests the HIP build.
 
 AC_ARG_WITH(hip, [AS_HELP_STRING([--with-hip@<:@=DIR@:>@],[build the GPU backend with HIP, for AMD GPUs (ROCm in DIR)])],
             [], [with_hip=no])
 AC_ARG_WITH(hip-architectures, [AS_HELP_STRING([--with-hip-architectures=LIST],[AMD GPU architectures to build for, e.g. "gfx90a,gfx942" (default gfx90a)])],
             [hip_architectures=$withval], [hip_architectures=gfx90a])
 AS_IF([test "x$with_hip" != xno], [
-   if test "x$with_cuda" != xno; then AC_MSG_ERROR([--with-hip and --with-cuda cannot be combined]); fi
    if test "x$with_hip" != xyes; then ROCM_HOME="$with_hip"; fi
    AC_PATH_PROG(HIPCC, hipcc, no, [${ROCM_HOME:+$ROCM_HOME/bin:}$PATH:/opt/rocm/bin])
    if test "x$HIPCC" = xno; then AC_MSG_ERROR([--with-hip: hipcc not found]); fi
+   # for AMD GPUs, unless HIP_PLATFORM=nvidia asks for HIP on NVIDIA GPUs (which tests the HIP build)
+   test -z "$HIP_PLATFORM" && HIP_PLATFORM=amd
+   export HIP_PLATFORM
    HIPCONFIG=`dirname $HIPCC`/hipconfig
-   HIP_PLATFORM=`$HIPCONFIG --platform`
-   CUDA_CPPFLAGS=`$HIPCONFIG --cpp_config`
+   HIP_CPPFLAGS=`$HIPCONFIG --cpp_config`
    if test "x$HIP_PLATFORM" = xamd; then
       ROCM_HOME=`$HIPCONFIG --rocmpath`
-      CUDA_LIBS="-L$ROCM_HOME/lib -Wl,-rpath,$ROCM_HOME/lib -lamdhip64"
+      HIP_LIBS="-L$ROCM_HOME/lib -Wl,-rpath,$ROCM_HOME/lib -lamdhip64"
       HIP_OFFLOAD=""
       for arch in `echo "$hip_architectures" | tr ',;' '  '`; do
          HIP_OFFLOAD="$HIP_OFFLOAD --offload-arch=$arch"
       done
-   else # nvidia: hipcc runs nvcc, and the build is that of --with-cuda with hipcc for nvcc
+   else # nvidia: hipcc runs nvcc as for --with-cuda, which tests the HIP build on NVIDIA GPUs
+      if test "x$with_cuda" != xno; then
+         AC_MSG_ERROR([--with-hip with HIP_PLATFORM=nvidia tests the HIP build: configure it without --with-cuda])
+      fi
       CUDA_HOME=${CUDA_PATH:-/usr/local/cuda}
-      CUDA_LIBS="-L$CUDA_HOME/lib64 -Wl,-rpath,$CUDA_HOME/lib64 -lcudart"
-      NVCC=$HIPCC
+      HIP_LIBS="-L$CUDA_HOME/lib64 -lcudart_static -ldl -lrt -lpthread"
       test -z "$NVCC_CCBIN" && NVCC_CCBIN=g++
    fi
    save_CPPFLAGS=$CPPFLAGS; save_LIBS=$LIBS
-   CPPFLAGS="$CPPFLAGS $CUDA_CPPFLAGS"; LIBS="$CUDA_LIBS $LIBS"
+   CPPFLAGS="$CPPFLAGS $HIP_CPPFLAGS"; LIBS="$HIP_LIBS $LIBS"
    AC_CHECK_HEADER(hip/hip_runtime_api.h, [], [AC_MSG_ERROR([--with-hip: hip/hip_runtime_api.h not found])])
+   AC_LANG_PUSH([C++])
    AS_IF([test "x$HIP_PLATFORM" = xamd],
          [AC_CHECK_FUNC(hipGetDeviceCount, [], [AC_MSG_ERROR([--with-hip: cannot link with -lamdhip64])])],
-         [AC_CHECK_FUNC(cudaGetDeviceCount, [], [AC_MSG_ERROR([--with-hip: cannot link with -lcudart])])])
+         [AC_CHECK_FUNC(cudaGetDeviceCount, [], [AC_MSG_ERROR([--with-hip: cannot link with -lcudart_static])])])
+   AC_LANG_POP([C++])
    CPPFLAGS=$save_CPPFLAGS; LIBS=$save_LIBS
-   AC_DEFINE(HAVE_CUDA, 1, [Define if the GPU backend (src/cuda) is built, with CUDA or HIP])
-   AC_DEFINE(HAVE_HIP, 1, [Define if the GPU backend is built with HIP])
-   LIBS="$CUDA_LIBS $LIBS"
 ])
-AC_SUBST(HIPCC)
-AC_SUBST(HIP_OFFLOAD)
-AM_CONDITIONAL(HIP_AMD, test "x$HIP_PLATFORM" = xamd)
 
-# Optional NCCL transport for the GPU backend: chunk boundaries between processes go from GPU to
-# GPU instead of through host buffers and MPI.  For AMD GPUs it is RCCL (--with-rccl), which
-# provides the NCCL API: the backend uses either library through the same code.
+# Optional NCCL transport for the GPU backends: chunk boundaries between processes go from GPU to
+# GPU instead of through host buffers and MPI.  The backend for NVIDIA GPUs uses NCCL
+# (--with-nccl), and the HIP backend for AMD GPUs RCCL (--with-rccl), which provides the NCCL API:
+# both through the same code (HAVE_NCCL).
 AC_ARG_WITH(nccl, [AS_HELP_STRING([--with-nccl@<:@=DIR@:>@],[with --with-cuda and --with-mpi: exchange chunk boundaries between GPUs with NCCL (in DIR)])],
             [], [with_nccl=no])
 AC_ARG_WITH(rccl, [AS_HELP_STRING([--with-rccl@<:@=DIR@:>@],[with --with-hip and --with-mpi: exchange chunk boundaries between AMD GPUs with RCCL (in DIR)])],
             [], [with_rccl=no])
-nccl=nccl
-if test "x$HIP_PLATFORM" = xamd; then
-   if test "x$with_nccl" != xno; then AC_MSG_ERROR([--with-nccl: use --with-rccl for AMD GPUs]); fi
-   nccl=rccl; with_nccl=$with_rccl
-elif test "x$with_rccl" != xno; then
-   AC_MSG_ERROR([--with-rccl requires --with-hip for AMD GPUs (NVIDIA GPUs use --with-nccl)])
+if test "x$with_nccl$with_rccl" != xnono && test "x$with_mpi" != xyes; then
+   AC_MSG_ERROR([--with-nccl and --with-rccl require --with-mpi])
 fi
 AS_IF([test "x$with_nccl" != xno], [
-   if test "x$with_cuda$with_hip" = xnono || test "x$with_mpi" != xyes; then
-      AC_MSG_ERROR([--with-$nccl requires --with-cuda or --with-hip, and --with-mpi])
+   if test "x$with_cuda" = xno && test "x$HIP_PLATFORM" != xnvidia; then
+      AC_MSG_ERROR([--with-nccl requires --with-cuda (AMD GPUs use --with-rccl)])
    fi
-   NCCL_LIBS="-l$nccl"
+   NCCL_CPPFLAGS=""; NCCL_LIBS="-lnccl"
    if test "x$with_nccl" != xyes; then
-      CUDA_CPPFLAGS="$CUDA_CPPFLAGS -I$with_nccl/include"
-      NCCL_LIBS="-L$with_nccl/lib -Wl,-rpath,$with_nccl/lib -l$nccl"
+      NCCL_CPPFLAGS="-I$with_nccl/include"
+      NCCL_LIBS="-L$with_nccl/lib -Wl,-rpath,$with_nccl/lib -lnccl"
    fi
    save_CPPFLAGS=$CPPFLAGS; save_LIBS=$LIBS
-   CPPFLAGS="$CPPFLAGS $CUDA_CPPFLAGS"; LIBS="$NCCL_LIBS $LIBS"
-   AS_IF([test $nccl = rccl],
-         [AC_CHECK_HEADER(rccl/rccl.h, [], [AC_MSG_ERROR([--with-rccl: rccl/rccl.h not found])])],
-         [AC_CHECK_HEADER(nccl.h, [], [AC_MSG_ERROR([--with-nccl: nccl.h not found])])])
-   AC_CHECK_FUNC(ncclCommInitRank, [], [AC_MSG_ERROR([--with-$nccl: cannot link with -l$nccl])])
+   CPPFLAGS="$CPPFLAGS $CUDA_CPPFLAGS $HIP_CPPFLAGS $NCCL_CPPFLAGS"; LIBS="$NCCL_LIBS $LIBS"
+   AC_CHECK_HEADER(nccl.h, [], [AC_MSG_ERROR([--with-nccl: nccl.h not found])])
+   AC_CHECK_FUNC(ncclCommInitRank, [], [AC_MSG_ERROR([--with-nccl: cannot link with -lnccl])])
+   AS_UNSET([ac_cv_func_ncclCommInitRank])
    CPPFLAGS=$save_CPPFLAGS; LIBS=$save_LIBS
-   AC_DEFINE(HAVE_NCCL, 1, [Define if the GPU backend can exchange boundaries with NCCL or RCCL])
-   LIBS="$NCCL_LIBS $LIBS"
+   if test "x$with_cuda" != xno; then
+      CUDA_CPPFLAGS="$CUDA_CPPFLAGS $NCCL_CPPFLAGS -DHAVE_NCCL"; CUDA_LIBS="$CUDA_LIBS $NCCL_LIBS"
+   else
+      HIP_CPPFLAGS="$HIP_CPPFLAGS $NCCL_CPPFLAGS -DHAVE_NCCL"; HIP_LIBS="$HIP_LIBS $NCCL_LIBS"
+   fi
+])
+AS_IF([test "x$with_rccl" != xno], [
+   if test "x$HIP_PLATFORM" != xamd; then
+      AC_MSG_ERROR([--with-rccl requires --with-hip for AMD GPUs (NVIDIA GPUs use --with-nccl)])
+   fi
+   RCCL_CPPFLAGS=""; RCCL_LIBS="-lrccl"
+   if test "x$with_rccl" != xyes; then
+      RCCL_CPPFLAGS="-I$with_rccl/include"
+      RCCL_LIBS="-L$with_rccl/lib -Wl,-rpath,$with_rccl/lib -lrccl"
+   fi
+   save_CPPFLAGS=$CPPFLAGS; save_LIBS=$LIBS
+   CPPFLAGS="$CPPFLAGS $HIP_CPPFLAGS $RCCL_CPPFLAGS"; LIBS="$RCCL_LIBS $HIP_LIBS $LIBS"
+   AC_CHECK_HEADER(rccl/rccl.h, [], [AC_MSG_ERROR([--with-rccl: rccl/rccl.h not found])])
+   AC_CHECK_FUNC(ncclCommInitRank, [], [AC_MSG_ERROR([--with-rccl: cannot link with -lrccl])])
+   AS_UNSET([ac_cv_func_ncclCommInitRank])
+   CPPFLAGS=$save_CPPFLAGS; LIBS=$save_LIBS
+   HIP_CPPFLAGS="$HIP_CPPFLAGS $RCCL_CPPFLAGS -DHAVE_NCCL"; HIP_LIBS="$HIP_LIBS $RCCL_LIBS"
 ])
 AC_SUBST(NVCC)
 AC_SUBST(NVCC_CCBIN)
 AC_SUBST(NVCC_GENCODE)
 AC_SUBST(CUDA_CPPFLAGS)
-AM_CONDITIONAL(WITH_CUDA, test "x$with_cuda" != xno || test "x$with_hip" != xno) # src/cuda is built
+AC_SUBST(CUDA_LIBS)
+AC_SUBST(HIPCC)
+AC_SUBST(HIP_PLATFORM)
+AC_SUBST(HIP_CPPFLAGS)
+AC_SUBST(HIP_LIBS)
+AC_SUBST(HIP_OFFLOAD)
+AM_CONDITIONAL(WITH_CUDA, test "x$with_cuda" != xno)
+AM_CONDITIONAL(WITH_HIP, test "x$with_hip" != xno)
+AM_CONDITIONAL(HIP_AMD, test "x$HIP_PLATFORM" = xamd)
+
+# libmeep loads the backend libraries with dlopen, only those built with it (MEEP_BUILD_ID)
+AC_SEARCH_LIBS(dlopen, dl)
+AC_DEFINE_UNQUOTED(MEEP_BUILD_ID, ["$PACKAGE_VERSION $MEEP_SINGLE $with_mpi"],
+                   [The libmeep build that a GPU backend library must come from])
 
 ##############################################################################
 # More checks
@@ -795,6 +824,7 @@ AC_CONFIG_FILES([
 	src/Makefile
 	src/support/Makefile
 	src/cuda/Makefile
+	src/hip/Makefile
 	scheme/Makefile
 	libpympb/Makefile
 	python/Makefile

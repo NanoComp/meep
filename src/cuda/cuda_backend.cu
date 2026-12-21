@@ -1253,4 +1253,24 @@ fields_backend *make_cuda_backend(const fields &f) {
   return new MEEP_CUDA_NAMESPACE::cuda_backend();
 }
 
+#ifndef MEEP_CUDA_SINGLE
+#if !MEEP_SINGLE
+fields_backend *make_cuda_single_backend(const fields &f); // cuda_single_backend.cu
+#endif
+
+/* The entry point of the backend library (meep-cuda.so, or meep-hip.so), which libmeep calls when
+   it loads the library (see src/backend.cpp): registers the backends, unless libmeep comes from
+   another build. */
+extern "C" int meep_backend_library_init(const char *build_id) {
+  if (strcmp(build_id, MEEP_BUILD_ID)) return 1;
+  register_backend(MEEP_GPU_NAME, make_cuda_backend);
+#if MEEP_SINGLE // single-precision fields on the GPU: the same backend in this build
+  register_backend(MEEP_GPU_NAME "-single", make_cuda_backend);
+#else
+  register_backend(MEEP_GPU_NAME "-single", make_cuda_single_backend);
+#endif
+  return 0;
+}
+#endif
+
 } // namespace meep

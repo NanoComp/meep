@@ -743,6 +743,10 @@ The default of the `allow_cpu_fallback` parameter: `0` makes a timestep that the
 —
 At the end of each `run`, Meep copies the fields and DFT data from the backend to the CPU, for code that reads the arrays directly. `0` skips this copy (Meep's own functions copy the data they read anyway); this is mainly useful for testing.
 
+**`MEEP_BACKEND_PATH`**
+—
+Directories, separated by `:`, where Meep looks for the libraries of the GPU backends (`meep-cuda.so`, `meep-hip.so`) before the directory where they are installed (`$libdir/meep`). The Python wheels on PyPI set it to the directory of the `meep` package, which contains them.
+
 **`MEEP_GPU_DEVICE`**
 —
 The index of the GPU that every process uses. By default, each MPI process uses the GPU whose index is its rank on its machine (see [GPU Acceleration](GPU_Acceleration.md#mpi-one-process-per-gpu)).

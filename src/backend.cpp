@@ -22,8 +22,13 @@
 #include <map>
 #include <string>
 #include <string.h>
+#include <stdlib.h>
 
 #include "config.h"
+#ifdef HAVE_DLFCN_H
+#include <dlfcn.h>
+#include <unistd.h>
+#endif
 #include "meep.hpp"
 #include "meep_internals.hpp"
 #include "meep/backend.hpp"
@@ -34,43 +39,65 @@ namespace meep {
 
 fields_backend *make_mock_backend(const fields &f);        // backend_mock.cpp
 fields_backend *make_mock_probes_backend(const fields &f); // backend_mock.cpp
-#ifdef HAVE_CUDA
-fields_backend *make_cuda_backend(const fields &f); // cuda/cuda_backend.cu
-#if !MEEP_SINGLE
-fields_backend *make_cuda_single_backend(const fields &f); // cuda/cuda_single_backend.cu
-#endif
-#endif
 
 // the backends built into libmeep
-static map<string, backend_factory> builtin_backends() {
-  map<string, backend_factory> backends{
+static map<string, backend_factory> &backend_registry() {
+  static map<string, backend_factory> registry{
       {"mock", make_mock_backend},
       {"mock-probes", make_mock_probes_backend},
   };
-#ifdef HAVE_CUDA // the GPU backend of src/cuda, built with CUDA or (HAVE_HIP) with HIP
-#ifdef HAVE_HIP
-  const string gpu = "hip";
-#else
-  const string gpu = "cuda";
-#endif
-  backends[gpu] = make_cuda_backend;
-#if MEEP_SINGLE // single-precision fields on the GPU: the same as gpu in this build
-  backends[gpu + "-single"] = make_cuda_backend;
-#else
-  backends[gpu + "-single"] = make_cuda_single_backend;
-#endif
-#endif
-  return backends;
-}
-
-static map<string, backend_factory> &backend_registry() {
-  static map<string, backend_factory> registry = builtin_backends();
   return registry;
 }
 
 void register_backend(const char *name, backend_factory make) { backend_registry()[name] = make; }
 
+/* The GPU backends are libraries of their own (configure --with-cuda and --with-hip, src/cuda and
+   src/hip), so that libmeep does not depend on a GPU runtime.  The library of a backend is loaded
+   the first time the backend is asked for, from the directories in the environment variable
+   MEEP_BACKEND_PATH and then from where it is installed, and it registers its backends.  A
+   library from another build of Meep is refused, since it uses the internals of libmeep. */
+static const char *backend_library(const string &name) {
+  if (name == "cuda" || name == "cuda-single") return "meep-cuda.so";
+  if (name == "hip" || name == "hip-single") return "meep-hip.so";
+  return NULL;
+}
+
+// Load the library of backend `name`.  False if it has none or none is found, or, with the reason
+// in `error`, if the library cannot be used.
+static bool load_backend_library(const string &name, string &error) {
+  const char *library = backend_library(name);
+  if (!library) return false;
+#ifdef HAVE_DLFCN_H
+  const char *path = getenv("MEEP_BACKEND_PATH");
+  const string dirs = string(path ? path : "") + ":" + MEEP_BACKEND_LIBDIR;
+  for (size_t start = 0, end; start <= dirs.size(); start = end + 1) {
+    end = dirs.find(':', start);
+    if (end == string::npos) end = dirs.size();
+    const string file = dirs.substr(start, end - start) + "/" + library;
+    if (end == start || access(file.c_str(), F_OK)) continue;
+    void *handle = dlopen(file.c_str(), RTLD_NOW | RTLD_LOCAL);
+    if (!handle) {
+      error = dlerror();
+      if (!strcmp(library, "meep-hip.so"))
+        error += " (the HIP backend needs the ROCm runtime it was built with on the library path, "
+                 "e.g. /opt/rocm/lib)";
+      return false;
+    }
+    int (*init)(const char *) = (int (*)(const char *))dlsym(handle, "meep_backend_library_init");
+    if (!init || init(MEEP_BUILD_ID)) {
+      error = file + " comes from another build of Meep";
+      return false;
+    }
+    return true;
+  }
+#endif
+  return false;
+}
+
 vector<string> registered_backends() {
+  string error;
+  for (const char *name : {"cuda", "hip"}) // whichever libraries load
+    if (!backend_registry().count(name)) load_backend_library(name, error);
   vector<string> names;
   for (const auto &entry : backend_registry())
     names.push_back(entry.first);
@@ -110,7 +137,15 @@ bool fields::use_backend(const char *name) {
     return true;
   }
   auto it = backend_registry().find(name);
-  if (it == backend_registry().end()) return false;
+  if (it == backend_registry().end()) {
+    string error;
+    if (!load_backend_library(name, error)) {
+      if (!error.empty()) meep::abort("cannot load the %s backend: %s", name, error.c_str());
+      return false;
+    }
+    it = backend_registry().find(name);
+    if (it == backend_registry().end()) return false;
+  }
   set_backend(it->second(*this));
   return true;
 }
