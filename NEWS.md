@@ -1,8 +1,8 @@
 # Meep Release Notes
 
-## Meep 2.0.0
+## Meep 1.37.0
 
-12/21/2026
+Date TBD
 
 * Added support for optional GPU acceleration of field timestepping using NVIDIA CUDA and AMD HIP ([#3400], [#3401], [#3402]).
 
