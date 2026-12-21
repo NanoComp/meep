@@ -55,7 +55,7 @@ void cuda_backend::build_dft_plan(fields &f) {
   for (const auto &a : dft_arrays(f)) {
     auto it = dft_mirror.find(a.first);
     if (it == dft_mirror.end() || it->second.n != a.second)
-      meep::abort("cuda backend: a dft array was allocated on the host without an upload");
+      meep::abort("GPU backend: a dft array was allocated on the host without an upload");
   }
   sync_mirror(dft_mirror, dft_arrays(f)); // frees the arrays of deleted dft_chunks
 

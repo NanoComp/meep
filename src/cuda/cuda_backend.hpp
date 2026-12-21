@@ -444,7 +444,7 @@ private:
   cudaEvent_t receive_done[NUM_FIELD_TYPES]; // the copy out of boundaries[ft].ihost is done
   bool receive_pending[NUM_FIELD_TYPES];
   /* NCCL transport (configure --with-nccl): used when there are several processes and each has
-     its own GPU, unless MEEP_CUDA_TRANSPORT=mpi.  The communicator belongs to the process and is
+     its own GPU, unless MEEP_GPU_TRANSPORT=mpi.  The communicator belongs to the process and is
      shared by its backends (cuda_transport.hpp). */
   bool use_nccl;
 #ifdef HAVE_NCCL

@@ -36,10 +36,10 @@ namespace meep {
 namespace MEEP_CUDA_NAMESPACE {
 
 void check(cudaError_t err, const char *what) {
-  if (err != cudaSuccess) meep::abort("CUDA error in %s: %s", what, cudaGetErrorString(err));
+  if (err != cudaSuccess) meep::abort("GPU error in %s: %s", what, cudaGetErrorString(err));
 }
 
-void internal_error(const char *what) { meep::abort("cuda backend: internal error: %s", what); }
+void internal_error(const char *what) { meep::abort("GPU backend: internal error: %s", what); }
 
 /* Collective: choose the transport of boundary messages between processes.  NCCL needs a GPU of
    its own for each process: the processes compare the UUIDs of their GPUs, so that they all
@@ -49,7 +49,7 @@ void cuda_backend::init_transport() {
   use_nccl = false;
 #ifdef HAVE_NCCL
   const int n = count_processors();
-  const char *t = getenv("MEEP_CUDA_TRANSPORT");
+  const char *t = getenv("MEEP_GPU_TRANSPORT");
   if (n < 2 || (t && !strcmp(t, "mpi"))) return;
   cudaDeviceProp prop;
   check(cudaGetDeviceProperties(&prop, device), "cudaGetDeviceProperties");
@@ -57,7 +57,7 @@ void cuda_backend::init_transport() {
   const ::meep::cuda::nccl_link *l = ::meep::cuda::shared_nccl_link(prop.uuid.bytes);
   if (!l) {
     if (verbosity > 1)
-      master_printf("cuda backend: processes share GPUs, exchanging boundaries through MPI\n");
+      master_printf("GPU backend: processes share GPUs, exchanging boundaries through MPI\n");
     return;
   }
   nccl = l->comm;
@@ -67,13 +67,13 @@ void cuda_backend::init_transport() {
 }
 
 // One process per GPU: the GPU is the process's rank on its node (as the MPI launcher reports
-// it) modulo the number of visible GPUs.  MEEP_CUDA_DEVICE=d puts every process on GPU d, for
+// it) modulo the number of visible GPUs.  MEEP_GPU_DEVICE=d puts every process on GPU d, for
 // testing MPI runs on one GPU (the processes then share it).
 static int choose_device() {
   int count = 0;
   check(cudaGetDeviceCount(&count), "cudaGetDeviceCount");
-  if (count < 1) meep::abort("the cuda backend found no GPU");
-  if (const char *s = getenv("MEEP_CUDA_DEVICE")) return atoi(s) % count;
+  if (count < 1) meep::abort("GPU backend: no GPU found");
+  if (const char *s = getenv("MEEP_GPU_DEVICE")) return atoi(s) % count;
   const char *local_rank_vars[] = {"MPI_LOCALRANKID", "OMPI_COMM_WORLD_LOCAL_RANK",
                                    "MV2_COMM_WORLD_LOCAL_RANK", "SLURM_LOCALID"};
   for (const char *v : local_rank_vars)
@@ -513,7 +513,7 @@ void cuda_backend::download(fields &f, int scope) {
     for (const auto &a : scope_field_arrays(f)) {
       real *d = dev(a.first);
       if (!d || fields_mirror[a.first].n != a.second)
-        meep::abort("cuda backend: a field array was allocated on the host after the last upload");
+        meep::abort("GPU backend: a field array was allocated on the host after the last upload");
       to_host(const_cast<realnum *>(a.first), d, a.second);
     }
   if (scope & BACKEND_DFT)
@@ -524,7 +524,7 @@ void cuda_backend::download(fields &f, int scope) {
             const size_t n = 2 * dc->N * dc->omega.size();
             auto it = dft_mirror.find((const realnum *)dc->dft);
             if (it == dft_mirror.end() || it->second.n != n)
-              meep::abort("cuda backend: a dft array was allocated on the host after the last "
+              meep::abort("GPU backend: a dft array was allocated on the host after the last "
                           "upload");
             dft_scratch.resize(std::max<size_t>(dft_scratch.size(), n));
             dft_transpose(it->second.d, dft_scratch.data(), dc->N, int(dc->omega.size()), false,
@@ -764,7 +764,7 @@ void cuda_backend::build_plan(fields &f) {
   for (const auto &a : scope_field_arrays(f)) {
     auto it = fields_mirror.find(a.first);
     if (it == fields_mirror.end() || it->second.n != a.second)
-      meep::abort("cuda backend: a field array was allocated on the host without an upload");
+      meep::abort("GPU backend: a field array was allocated on the host without an upload");
   }
   sync_mirror(fields_mirror, all_field_arrays(f));
   upload_structure(f);
@@ -812,7 +812,7 @@ void cuda_backend::build_plan(fields &f) {
     }
   }
   if (split && verbosity > 1)
-    printf("cuda backend, process %d: exchanges of B and D%s overlapped with the interiors%s\n",
+    printf("GPU backend, process %d: exchanges of B and D%s overlapped with the interiors%s\n",
            my_rank(), overlap_update[0] || overlap_update[1] ? ", H and E" : "",
            pipelined ? " (pipelined)" : "");
   finite_result(); // a pending check reads the old arrays
@@ -1119,7 +1119,7 @@ void cuda_backend::finite_result() {
 // advance() declines: the core takes a host step; say why, once per reason
 int cuda_backend::host_steps() {
   if (why_not != reported && verbosity > 0)
-    master_printf("cuda backend: taking host steps (unsupported: %s)\n", why_not.c_str());
+    master_printf("GPU backend: taking host steps (unsupported: %s)\n", why_not.c_str());
   reported = why_not;
   return 0;
 }

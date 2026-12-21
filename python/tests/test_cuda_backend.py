@@ -5,11 +5,11 @@ in a HIP build (configure --with-hip) the backend is "hip".
 Every supported configuration is run on the CPU and with backend="cuda" and compared: in double
 precision, fields after the run to 1e-10 of their maximum and fluxes and DFT fields to 1e-9 (the
 GPU kernels round like the host code, so the results are normally identical, and
-MEEP_CUDA_BITWISE=1 requires that), and in single precision all results to 1e-5.  Configurations
+MEEP_GPU_BITWISE=1 requires that), and in single precision all results to 1e-5.  Configurations
 that the backend does not run yet must fall back to host steps, and abort with
 allow_cpu_fallback=False.
 
-MEEP_CUDA_TEST_BACKEND=cuda-single (or hip-single) runs the tests with that backend
+MEEP_GPU_TEST_BACKEND=cuda-single (or hip-single) runs the tests with that backend
 (single-precision fields on the GPU), with the tolerances of a single-precision build.
 
 Under MPI (mpirun -np P, all processes on one GPU or one GPU each) the same tests run with the
@@ -36,16 +36,16 @@ def _available(backend):
 
 
 # the backend tested: "cuda" or "cuda-single", or in a HIP build "hip" or "hip-single"
-BACKEND = os.environ.get("MEEP_CUDA_TEST_BACKEND")
+BACKEND = os.environ.get("MEEP_GPU_TEST_BACKEND")
 if not BACKEND:
     BACKEND = "hip" if _available("hip") else "cuda"
 CUDA = _available(BACKEND)
 SINGLE_PROCESS = mp.count_processors() == 1
 # single-precision fields: a single-precision build, or the cuda-single backend
 SINGLE_PRECISION = mp.is_single_precision() or BACKEND.endswith("-single")
-# MEEP_CUDA_BITWISE=1: require results identical to the CPU (double precision, kernels built
+# MEEP_GPU_BITWISE=1: require results identical to the CPU (double precision, kernels built
 # without FMA contraction, which is the default)
-BITWISE = os.environ.get("MEEP_CUDA_BITWISE") == "1" and not SINGLE_PRECISION
+BITWISE = os.environ.get("MEEP_GPU_BITWISE") == "1" and not SINGLE_PRECISION
 # single precision: the GPU kernels evaluate some terms in single precision that the CPU
 # evaluates in double, so results differ in rounding (by up to about 4e-7 of their maximum in
 # these tests)
@@ -57,7 +57,7 @@ def _tolerance(key, backend=BACKEND):
     single = mp.is_single_precision() or backend.endswith("-single")
     if single:
         return TOL_SINGLE
-    if os.environ.get("MEEP_CUDA_BITWISE") == "1":
+    if os.environ.get("MEEP_GPU_BITWISE") == "1":
         return 0.0
     return 1e-9 if key in ("flux", "dft Ez", "dft Hy") else 1e-10
 

@@ -86,7 +86,7 @@ struct pending_write { // an incoming point, in the order the host writes it
    chunk whose B, H, D or E value goes to another process is assigned to the face of the chunk it
    is nearest to, and the interior is what lies farther from each face than its points.  Chunks
    without such points are all interior.  Not in cylindrical coordinates, or with
-   MEEP_CUDA_OVERLAP=0. */
+   MEEP_GPU_OVERLAP=0. */
 void cuda_backend::build_regions(fields &f) {
   regions.resize(f.num_chunks);
   chunk_gvs.resize(f.num_chunks);
@@ -116,7 +116,7 @@ void cuda_backend::build_regions(fields &f) {
     for (int k = 0; k < 3; k++)
       r.lo[k] = 0, r.hi[k] = r.extent[k];
   }
-  const char *env = getenv("MEEP_CUDA_OVERLAP");
+  const char *env = getenv("MEEP_GPU_OVERLAP");
   if (count_processors() < 2 || f.gv.dim == Dcyl || (env && !atoi(env))) return;
 
   vector<array<int, 6>> depth(f.num_chunks, array<int, 6>{{0, 0, 0, 0, 0, 0}}); // [2k + high]

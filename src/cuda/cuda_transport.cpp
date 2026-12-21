@@ -50,7 +50,7 @@ void nccl_ok(ncclResult_t r, const char *what) {
 }
 
 void cuda_ok(cudaError_t r, const char *what) {
-  if (r != cudaSuccess) meep::abort("CUDA error in %s: %s", what, cudaGetErrorString(r));
+  if (r != cudaSuccess) meep::abort("GPU error in %s: %s", what, cudaGetErrorString(r));
 }
 
 /* The delete function of an attribute of MPI_COMM_SELF, which MPI_Finalize calls first: every
@@ -114,7 +114,7 @@ nccl_link *shared_nccl_link(const char uuid[16]) {
   cuda_ok(cudaEventCreateWithFlags(&e->link.order, cudaEventDisableTiming), "cudaEventCreate");
   release_at_finalize();
   v.push_back(e);
-  if (verbosity > 1) master_printf("cuda backend: an NCCL communicator for %d processes\n", n);
+  if (verbosity > 1) master_printf("GPU backend: an NCCL communicator for %d processes\n", n);
   return &e->link;
 }
 

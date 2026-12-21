@@ -303,7 +303,7 @@ As a demonstration of the potential improvement in runtime performance, for a be
 
 Compiling with `--enable-single` will also change the type of the DFT fields arrays from double- to single-precision floating point. Reducing the floating-point precision generally does not affect the DFT accuracy and can provide a speedup to the DFT fields updates particularly when the simulation involves large-size DFT monitors with a fine frequency mesh which is typical for the [adjoint solver](Python_Tutorials/Adjoint_Solver.md). As an example, for the same OLED benchmarking test using a single thread, the time spent on the DFT fields updates was *nearly halved* when switching from double to single precision.
 
-The [CUDA backend](GPU_Acceleration.md#precision) also stores and updates the fields in single precision when Meep is compiled with `--enable-single`.
+The [GPU backend](GPU_Acceleration.md#precision) also stores and updates the fields in single precision when Meep is compiled with `--enable-single`.
 
 ### Separating Build and Source Paths
 

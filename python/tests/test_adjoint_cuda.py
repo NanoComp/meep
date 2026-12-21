@@ -3,7 +3,7 @@
 Skipped unless the "cuda" backend is registered (configure --with-cuda) and a GPU is visible;
 in a HIP build (configure --with-hip) the backend is "hip".
 * The objective and its gradient computed with the forward and adjoint runs on the GPU match
-  those of the CPU (with MEEP_CUDA_BITWISE=1 bit for bit, which double precision and kernels
+  those of the CPU (with MEEP_GPU_BITWISE=1 bit for bit, which double precision and kernels
   built without fused multiply-adds give), for objectives of DFT fields and of the LDOS.
   Under MPI the CPU and GPU runs use the same processes.  Eigenmode objectives (and sources)
   are compared to 1e-6 only: the eigensolver's results vary from run to run, also on the CPU
@@ -41,7 +41,7 @@ def _available(backend):
 BACKEND = "hip" if _available("hip") else "cuda"
 CUDA = _available(BACKEND)
 SINGLE_PRECISION = mp.is_single_precision()
-BITWISE = os.environ.get("MEEP_CUDA_BITWISE") == "1" and not SINGLE_PRECISION
+BITWISE = os.environ.get("MEEP_GPU_BITWISE") == "1" and not SINGLE_PRECISION
 
 SILICON = mp.Medium(epsilon=12)
 FCEN = 1 / 1.55
