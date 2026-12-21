@@ -39,7 +39,7 @@
    The host P arrays are the reference across plan changes: the plan downloads the device
    values into them before it rebuilds the sets, and uploads them into the new sets.
 
-   MEEP_CUDA_SPARSE=0 disables both (dense polarizations and f_minus_p arrays everywhere). */
+   MEEP_GPU_SPARSE=0 disables both (dense polarizations and f_minus_p arrays everywhere). */
 
 #include <stdlib.h>
 #include <string.h>
@@ -135,7 +135,7 @@ void launch_unpatch(const item_batch &b, cudaStream_t stream) {
 /* which chunks are sparse */
 
 static bool sparse_enabled() {
-  static const int enabled = getenv("MEEP_CUDA_SPARSE") ? atoi(getenv("MEEP_CUDA_SPARSE")) : 1;
+  static const int enabled = getenv("MEEP_GPU_SPARSE") ? atoi(getenv("MEEP_GPU_SPARSE")) : 1;
   return enabled != 0;
 }
 
@@ -292,7 +292,7 @@ void cuda_backend::build_pol_plan(fields &f) {
         }
         for (const polarization_state *p : K) {
           const lorentzian_data *d = static_cast<const lorentzian_data *>(p->data);
-          if (d->ntot != ntot) meep::abort("cuda backend: polarization data of a wrong size");
+          if (d->ntot != ntot) meep::abort("GPU backend: polarization data of a wrong size");
           const realnum *a = d->P[c][cmp], *b = d->P_prev[c][cmp];
           for (size_t i = 0; i < ntot; i++)
             if (a[i] != 0 || b[i] != 0 || signbit(a[i]) || signbit(b[i]))
@@ -335,7 +335,7 @@ void cuda_backend::build_pol_plan(fields &f) {
         S.ntot = ntot;
         for (const polarization_state *p : K) {
           const lorentzian_data *d = static_cast<const lorentzian_data *>(p->data);
-          if (d->ntot != ntot) meep::abort("cuda backend: polarization data of a wrong size");
+          if (d->ntot != ntot) meep::abort("GPU backend: polarization data of a wrong size");
           S.data.push_back(d);
         }
         /* the points: those where P can be nonzero (live), and the others where
@@ -405,7 +405,7 @@ void cuda_backend::build_pol_plan(fields &f) {
         for (ptrdiff_t i : S.idx)
           S.live.push_back(live[i]);
         const size_t n = S.idx.size();
-        if (n > size_t(INT32_MAX)) meep::abort("cuda backend: polarization set too large");
+        if (n > size_t(INT32_MAX)) meep::abort("GPU backend: polarization set too large");
         for (size_t t = 0; t < n; t++)
           S.lookup.push_back(make_pair(S.idx[t], unsigned(t)));
         sort(S.lookup.begin(), S.lookup.end());
@@ -591,7 +591,7 @@ void cuda_backend::build_pol_plan(fields &f) {
     size_t npts = 0;
     for (const pol_set &S : pol_sets)
       npts += S.idx.size();
-    printf("cuda backend: %zu sparse polarization sets (%zu points), %zu f_minus_p points in "
+    printf("GPU backend: %zu sparse polarization sets (%zu points), %zu f_minus_p points in "
            "place\n",
            pol_sets.size(), npts, save_total);
   }

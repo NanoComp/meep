@@ -1,8 +1,8 @@
-name: build with CUDA
+name: build with CUDA or HIP
 
-# Compiles the optional CUDA backend (src/cuda) with MPI and NCCL, without running it:
-# GitHub-hosted runners have no GPU.  The GPU tests run in "make check" on a machine with an
-# NVIDIA GPU (python/tests/test_cuda_backend.py, which skips itself without one).
+# Compiles the optional GPU backend (src/cuda) without running it, with CUDA (MPI and NCCL) and with
+# HIP for AMD GPUs (MPI and RCCL): GitHub-hosted runners have no GPU.  The GPU tests run in "make
+# check" on a machine with a GPU (python/tests/test_cuda_backend.py, which skips itself without one).
 
 on:
   pull_request:
@@ -45,6 +45,46 @@ jobs:
           --with-cuda=/usr/local/cuda-12.8 --with-cuda-architectures=80,90 ${nccl} \
           CC=mpicc CXX=mpic++ CPPFLAGS=-I/usr/include/hdf5/openmpi LDFLAGS=-L/usr/lib/x86_64-linux-gnu/hdf5/openmpi
         grep -E 'define HAVE_(CUDA|NCCL)' config.h
+
+    - name: Build
+      run: make -j "$(nproc)"
+
+  build-hip:
+    name: "HIP (ROCm 7.2), MPI, RCCL (compile only)"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      HIP_PLATFORM: amd
+
+    steps:
+    - name: Install dependencies
+      run: |
+        sudo apt-get -y update
+        sudo apt-get -y install autoconf automake libaec-dev libctl-dev libfftw3-dev libgsl-dev libharminv-dev \
+          libtool mpb mpb-dev libopenmpi-dev openmpi-bin libhdf5-openmpi-dev
+
+    - name: Install HIP and RCCL (AMD's apt repository)
+      run: |
+        sudo mkdir -p /etc/apt/keyrings
+        wget -q -O - https://repo.radeon.com/rocm/rocm.gpg.key | gpg --dearmor | sudo tee /etc/apt/keyrings/rocm.gpg > /dev/null
+        echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/rocm.gpg] https://repo.radeon.com/rocm/apt/7.2.4 noble main" \
+          | sudo tee /etc/apt/sources.list.d/rocm.list
+        # prefer AMD's packages to Ubuntu's older ROCm packages of the same names (such as hipcc)
+        printf 'Package: *\nPin: release o=repo.radeon.com\nPin-Priority: 600\n' \
+          | sudo tee /etc/apt/preferences.d/rocm-pin-600
+        sudo apt-get -y update
+        sudo apt-get -y install hipcc hip-dev hip-runtime-amd rocm-device-libs rccl-dev
+
+    - name: Checkout Meep repository
+      uses: actions/checkout@v7
+
+    - name: Configure
+      run: |
+        autoreconf --verbose --install --symlink --force
+        ./configure --enable-maintainer-mode --with-mpi --without-python --without-scheme --with-hdf5 \
+          --with-hip=/opt/rocm --with-hip-architectures=gfx90a,gfx942 --with-rccl \
+          CC=mpicc CXX=mpic++ CPPFLAGS=-I/usr/include/hdf5/openmpi LDFLAGS=-L/usr/lib/x86_64-linux-gnu/hdf5/openmpi
+        grep -E 'define HAVE_(CUDA|HIP|NCCL)' config.h
 
     - name: Build
       run: make -j "$(nproc)"

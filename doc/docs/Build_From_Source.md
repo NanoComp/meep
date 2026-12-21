@@ -180,7 +180,7 @@ The planewave expansion mode solver [MPB](https://mpb.readthedocs.io/en/latest/)
 
 ### CUDA
 
-Optionally, Meep can take its timesteps on an NVIDIA GPU, as described in [GPU Acceleration](GPU_Acceleration.md). This requires the [CUDA Toolkit](https://developer.nvidia.com/cuda-toolkit) (the `nvcc` compiler and the CUDA runtime library; Meep has been tested with CUDA 12) and, to run, an NVIDIA GPU with a driver that supports that version of the toolkit. For parallel runs that exchange data directly between GPUs, the [NCCL](https://developer.nvidia.com/nccl) library (with its headers) is also needed. Meep is then configured with the flags `--with-cuda`, `--with-cuda-architectures` and `--with-nccl` described [below](#meep). CUDA is **not required** otherwise: without these flags, Meep is built exactly as before, with no GPU code and no dependency on CUDA.
+Optionally, Meep can take its timesteps on an NVIDIA GPU, as described in [GPU Acceleration](GPU_Acceleration.md). This requires the [CUDA Toolkit](https://developer.nvidia.com/cuda-toolkit) (the `nvcc` compiler and the CUDA runtime library; Meep has been tested with CUDA 12) and, to run, an NVIDIA GPU with a driver that supports that version of the toolkit. For parallel runs that exchange data directly between GPUs, the [NCCL](https://developer.nvidia.com/nccl) library (with its headers) is also needed. Meep is then configured with the flags `--with-cuda`, `--with-cuda-architectures` and `--with-nccl` described [below](#meep). CUDA is **not required** otherwise: without these flags, Meep is built exactly as before, with no GPU code and no dependency on CUDA. For AMD GPUs, the same backend is built with HIP instead: this requires [ROCm](https://rocm.docs.amd.com/) (`hipcc` and the HIP runtime; Meep has been tested with ROCm 6.4), and for parallel runs [RCCL](https://github.com/ROCm/rccl), with the flags `--with-hip`, `--with-hip-architectures` and `--with-rccl`.
 
 Meep
 ----
@@ -277,9 +277,21 @@ Build the CUDA backend, which takes the timesteps on an NVIDIA GPU (see [GPU Acc
 —
 The [compute capabilities](https://developer.nvidia.com/cuda-gpus) of the GPUs to compile the CUDA backend for, as a comma-separated list without dots, e.g. `80` (the default) for NVIDIA A100 GPUs or `80,90` for A100 and H100 GPUs.
 
+**`--with-hip[=dir]`**
+—
+Build the GPU backend with [HIP](https://rocm.docs.amd.com/projects/HIP/en/latest/) for AMD GPUs, instead of CUDA (see [GPU Acceleration/AMD GPUs](GPU_Acceleration.md#amd-gpus-hip)); the backends are then named `"hip"` and `"hip-single"`. The configure script looks for `hipcc` in `dir/bin` if a directory is given (the ROCm installation, e.g. `--with-hip=/opt/rocm`), and otherwise in the `PATH` and in `/opt/rocm/bin`. With `HIP_PLATFORM=nvidia` in the environment of `configure` and `make`, HIP builds the backend for NVIDIA GPUs instead (through CUDA, with `--with-cuda-architectures`), which tests the HIP build on them.
+
+**`--with-hip-architectures=list`**
+—
+The AMD GPU architectures to compile the HIP backend for, as a comma-separated list, e.g. `gfx90a` (the default) for the MI200 series or `gfx90a,gfx942` for the MI200 and MI300 series.
+
 **`--with-nccl[=dir]`**
 —
 With `--with-cuda` and `--with-mpi`: exchange the fields at the boundaries between processes directly between the GPUs with the [NCCL](https://developer.nvidia.com/nccl) library (see [GPU Acceleration/NCCL](GPU_Acceleration.md#nccl)), looking for its headers and library in `dir/include` and `dir/lib` if a directory is given.
+
+**`--with-rccl[=dir]`**
+—
+With `--with-hip` and `--with-mpi`: the same for AMD GPUs, with [RCCL](https://github.com/ROCm/rccl), AMD's implementation of the NCCL library.
 
 ### Floating-Point Precision of the Fields and Materials Arrays
 
@@ -291,7 +303,7 @@ As a demonstration of the potential improvement in runtime performance, for a be
 
 Compiling with `--enable-single` will also change the type of the DFT fields arrays from double- to single-precision floating point. Reducing the floating-point precision generally does not affect the DFT accuracy and can provide a speedup to the DFT fields updates particularly when the simulation involves large-size DFT monitors with a fine frequency mesh which is typical for the [adjoint solver](Python_Tutorials/Adjoint_Solver.md). As an example, for the same OLED benchmarking test using a single thread, the time spent on the DFT fields updates was *nearly halved* when switching from double to single precision.
 
-The [CUDA backend](GPU_Acceleration.md#precision) also stores and updates the fields in single precision when Meep is compiled with `--enable-single`.
+The [GPU backend](GPU_Acceleration.md#precision) also stores and updates the fields in single precision when Meep is compiled with `--enable-single`.
 
 ### Separating Build and Source Paths
 

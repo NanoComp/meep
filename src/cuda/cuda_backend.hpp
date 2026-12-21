@@ -45,10 +45,7 @@
 #ifndef MEEP_CUDA_BACKEND_H
 #define MEEP_CUDA_BACKEND_H
 
-#include <cuda_runtime.h>
-#ifdef HAVE_NCCL
-#include <nccl.h>
-#endif
+#include "cuda_hip.hpp"
 
 #include <complex>
 #include <map>
@@ -111,7 +108,7 @@ public:
     if (n) check(cudaMemcpy(p, h.data(), n * sizeof(T), cudaMemcpyHostToDevice), "cudaMemcpy");
   }
   void reset() {
-    if (p) cudaFree(p);
+    if (p) (void)cudaFree(p);
     p = NULL, n = 0;
   }
   T *data() const { return p; }
@@ -178,7 +175,7 @@ public:
     n = count;
   }
   void reset() {
-    if (p) cudaFreeHost(p);
+    if (p) (void)cudaFreeHost(p);
     p = NULL, n = 0;
   }
   T *data() const { return p; }
@@ -447,7 +444,7 @@ private:
   cudaEvent_t receive_done[NUM_FIELD_TYPES]; // the copy out of boundaries[ft].ihost is done
   bool receive_pending[NUM_FIELD_TYPES];
   /* NCCL transport (configure --with-nccl): used when there are several processes and each has
-     its own GPU, unless MEEP_CUDA_TRANSPORT=mpi.  The communicator belongs to the process and is
+     its own GPU, unless MEEP_GPU_TRANSPORT=mpi.  The communicator belongs to the process and is
      shared by its backends (cuda_transport.hpp). */
   bool use_nccl;
 #ifdef HAVE_NCCL

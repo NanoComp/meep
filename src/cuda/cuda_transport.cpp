@@ -50,7 +50,7 @@ void nccl_ok(ncclResult_t r, const char *what) {
 }
 
 void cuda_ok(cudaError_t r, const char *what) {
-  if (r != cudaSuccess) meep::abort("CUDA error in %s: %s", what, cudaGetErrorString(r));
+  if (r != cudaSuccess) meep::abort("GPU error in %s: %s", what, cudaGetErrorString(r));
 }
 
 /* The delete function of an attribute of MPI_COMM_SELF, which MPI_Finalize calls first: every
@@ -60,7 +60,7 @@ void cuda_ok(cudaError_t r, const char *what) {
 int release_links(MPI_Comm, int, void *, void *) {
   for (link_entry *e : links()) {
     ncclCommDestroy(e->link.comm);
-    cudaEventDestroy(e->link.order);
+    (void)cudaEventDestroy(e->link.order);
     delete e;
   }
   links().clear();
@@ -100,7 +100,7 @@ nccl_link *shared_nccl_link(const char uuid[16]) {
   if (and_to_all(found < v.size())) return &v[found]->link;
   if (found < v.size()) { // this process alone has it: drop it, without waiting for the others
     ncclCommAbort(v[found]->link.comm);
-    cudaEventDestroy(v[found]->link.order);
+    (void)cudaEventDestroy(v[found]->link.order);
     delete v[found];
     v.erase(v.begin() + found);
   }
@@ -114,7 +114,7 @@ nccl_link *shared_nccl_link(const char uuid[16]) {
   cuda_ok(cudaEventCreateWithFlags(&e->link.order, cudaEventDisableTiming), "cudaEventCreate");
   release_at_finalize();
   v.push_back(e);
-  if (verbosity > 1) master_printf("cuda backend: an NCCL communicator for %d processes\n", n);
+  if (verbosity > 1) master_printf("GPU backend: an NCCL communicator for %d processes\n", n);
   return &e->link;
 }
 

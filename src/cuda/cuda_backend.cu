@@ -36,16 +36,10 @@ namespace meep {
 namespace MEEP_CUDA_NAMESPACE {
 
 void check(cudaError_t err, const char *what) {
-  if (err != cudaSuccess) meep::abort("CUDA error in %s: %s", what, cudaGetErrorString(err));
+  if (err != cudaSuccess) meep::abort("GPU error in %s: %s", what, cudaGetErrorString(err));
 }
 
-void internal_error(const char *what) { meep::abort("cuda backend: internal error: %s", what); }
-
-#ifdef HAVE_NCCL
-static void nccl_check(ncclResult_t r, const char *what) {
-  if (r != ncclSuccess) meep::abort("NCCL error in %s: %s", what, ncclGetErrorString(r));
-}
-#endif
+void internal_error(const char *what) { meep::abort("GPU backend: internal error: %s", what); }
 
 /* Collective: choose the transport of boundary messages between processes.  NCCL needs a GPU of
    its own for each process: the processes compare the UUIDs of their GPUs, so that they all
@@ -55,7 +49,7 @@ void cuda_backend::init_transport() {
   use_nccl = false;
 #ifdef HAVE_NCCL
   const int n = count_processors();
-  const char *t = getenv("MEEP_CUDA_TRANSPORT");
+  const char *t = getenv("MEEP_GPU_TRANSPORT");
   if (n < 2 || (t && !strcmp(t, "mpi"))) return;
   cudaDeviceProp prop;
   check(cudaGetDeviceProperties(&prop, device), "cudaGetDeviceProperties");
@@ -63,7 +57,7 @@ void cuda_backend::init_transport() {
   const ::meep::cuda::nccl_link *l = ::meep::cuda::shared_nccl_link(prop.uuid.bytes);
   if (!l) {
     if (verbosity > 1)
-      master_printf("cuda backend: processes share GPUs, exchanging boundaries through MPI\n");
+      master_printf("GPU backend: processes share GPUs, exchanging boundaries through MPI\n");
     return;
   }
   nccl = l->comm;
@@ -73,13 +67,13 @@ void cuda_backend::init_transport() {
 }
 
 // One process per GPU: the GPU is the process's rank on its node (as the MPI launcher reports
-// it) modulo the number of visible GPUs.  MEEP_CUDA_DEVICE=d puts every process on GPU d, for
+// it) modulo the number of visible GPUs.  MEEP_GPU_DEVICE=d puts every process on GPU d, for
 // testing MPI runs on one GPU (the processes then share it).
 static int choose_device() {
   int count = 0;
   check(cudaGetDeviceCount(&count), "cudaGetDeviceCount");
-  if (count < 1) meep::abort("the cuda backend found no GPU");
-  if (const char *s = getenv("MEEP_CUDA_DEVICE")) return atoi(s) % count;
+  if (count < 1) meep::abort("GPU backend: no GPU found");
+  if (const char *s = getenv("MEEP_GPU_DEVICE")) return atoi(s) % count;
   const char *local_rank_vars[] = {"MPI_LOCALRANKID", "OMPI_COMM_WORLD_LOCAL_RANK",
                                    "MV2_COMM_WORLD_LOCAL_RANK", "SLURM_LOCALID"};
   for (const char *v : local_rank_vars)
@@ -217,8 +211,8 @@ cuda_backend::cuda_backend()
 
 cuda_backend::~cuda_backend() {
   if (device < 0) return;
-  cudaSetDevice(device);
-  cudaStreamSynchronize(stream);
+  (void)cudaSetDevice(device);
+  (void)cudaStreamSynchronize(stream);
   // the plans own device vectors: release them before the device memory of the arrays
   for (int i = 0; i < 2; i++) {
     curls[i] = desc_list<curl_desc>();
@@ -245,30 +239,30 @@ cuda_backend::~cuda_backend() {
   probe_phase.reset();
   probe_out.reset();
   rderiv_scratch.clear();
-  if (fetch_host) cudaFreeHost(fetch_host);
+  if (fetch_host) (void)cudaFreeHost(fetch_host);
   for (mirror_map<real> *m : {&fields_mirror, &structure_mirror})
     for (auto &e : *m)
-      cudaFree(e.second.d);
+      (void)cudaFree(e.second.d);
   for (auto &e : dft_mirror)
-    cudaFree(e.second.d);
+    (void)cudaFree(e.second.d);
   staging.reset();
   for (int r = 0; r < RING; r++) {
-    if (block_host[r]) cudaFreeHost(block_host[r]);
-    if (block_done[r]) cudaEventDestroy(block_done[r]);
+    if (block_host[r]) (void)cudaFreeHost(block_host[r]);
+    if (block_done[r]) (void)cudaEventDestroy(block_done[r]);
   }
   for (int ft = 0; ft < NUM_FIELD_TYPES; ft++)
-    if (receive_done[ft]) cudaEventDestroy(receive_done[ft]);
-  if (finite_flag_dev) cudaFree(finite_flag_dev);
-  if (finite_flag_host) cudaFreeHost(finite_flag_host);
-  if (finite_done) cudaEventDestroy(finite_done);
-  if (rderiv_start) cudaEventDestroy(rderiv_start);
-  if (rderiv_done) cudaEventDestroy(rderiv_done);
-  if (side_stream) cudaStreamDestroy(side_stream);
-  if (gather_done) cudaEventDestroy(gather_done);
-  if (out_done) cudaEventDestroy(out_done);
-  if (in_done) cudaEventDestroy(in_done);
-  if (xstream) cudaStreamDestroy(xstream);
-  if (stream) cudaStreamDestroy(stream);
+    if (receive_done[ft]) (void)cudaEventDestroy(receive_done[ft]);
+  if (finite_flag_dev) (void)cudaFree(finite_flag_dev);
+  if (finite_flag_host) (void)cudaFreeHost(finite_flag_host);
+  if (finite_done) (void)cudaEventDestroy(finite_done);
+  if (rderiv_start) (void)cudaEventDestroy(rderiv_start);
+  if (rderiv_done) (void)cudaEventDestroy(rderiv_done);
+  if (side_stream) (void)cudaStreamDestroy(side_stream);
+  if (gather_done) (void)cudaEventDestroy(gather_done);
+  if (out_done) (void)cudaEventDestroy(out_done);
+  if (in_done) (void)cudaEventDestroy(in_done);
+  if (xstream) (void)cudaStreamDestroy(xstream);
+  if (stream) (void)cudaStreamDestroy(stream);
 }
 
 void cuda_backend::attach(fields &f) {
@@ -359,7 +353,9 @@ real *cuda_backend::dev_point(const realnum *p) const {
    there (in our tests twice as fast as converting on the host), in pieces of at most STAGE
    values, and the buffer is freed after each upload or download.  After a download the host
    holds the device values widened to realnum. */
+#ifdef MEEP_CUDA_SINGLE
 static const size_t STAGE = size_t(1) << 23;
+#endif
 
 void cuda_backend::to_device(real *d, const realnum *h, size_t n) {
 #ifdef MEEP_CUDA_SINGLE
@@ -517,7 +513,7 @@ void cuda_backend::download(fields &f, int scope) {
     for (const auto &a : scope_field_arrays(f)) {
       real *d = dev(a.first);
       if (!d || fields_mirror[a.first].n != a.second)
-        meep::abort("cuda backend: a field array was allocated on the host after the last upload");
+        meep::abort("GPU backend: a field array was allocated on the host after the last upload");
       to_host(const_cast<realnum *>(a.first), d, a.second);
     }
   if (scope & BACKEND_DFT)
@@ -528,7 +524,7 @@ void cuda_backend::download(fields &f, int scope) {
             const size_t n = 2 * dc->N * dc->omega.size();
             auto it = dft_mirror.find((const realnum *)dc->dft);
             if (it == dft_mirror.end() || it->second.n != n)
-              meep::abort("cuda backend: a dft array was allocated on the host after the last "
+              meep::abort("GPU backend: a dft array was allocated on the host after the last "
                           "upload");
             dft_scratch.resize(std::max<size_t>(dft_scratch.size(), n));
             dft_transpose(it->second.d, dft_scratch.data(), dc->N, int(dc->omega.size()), false,
@@ -768,7 +764,7 @@ void cuda_backend::build_plan(fields &f) {
   for (const auto &a : scope_field_arrays(f)) {
     auto it = fields_mirror.find(a.first);
     if (it == fields_mirror.end() || it->second.n != a.second)
-      meep::abort("cuda backend: a field array was allocated on the host without an upload");
+      meep::abort("GPU backend: a field array was allocated on the host without an upload");
   }
   sync_mirror(fields_mirror, all_field_arrays(f));
   upload_structure(f);
@@ -816,7 +812,7 @@ void cuda_backend::build_plan(fields &f) {
     }
   }
   if (split && verbosity > 1)
-    printf("cuda backend, process %d: exchanges of B and D%s overlapped with the interiors%s\n",
+    printf("GPU backend, process %d: exchanges of B and D%s overlapped with the interiors%s\n",
            my_rank(), overlap_update[0] || overlap_update[1] ? ", H and E" : "",
            pipelined ? " (pipelined)" : "");
   finite_result(); // a pending check reads the old arrays
@@ -1123,7 +1119,7 @@ void cuda_backend::finite_result() {
 // advance() declines: the core takes a host step; say why, once per reason
 int cuda_backend::host_steps() {
   if (why_not != reported && verbosity > 0)
-    master_printf("cuda backend: taking host steps (unsupported: %s)\n", why_not.c_str());
+    master_printf("GPU backend: taking host steps (unsupported: %s)\n", why_not.c_str());
   reported = why_not;
   return 0;
 }

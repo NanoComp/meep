@@ -29,7 +29,7 @@ static unsigned blocks_for(size_t n) { return unsigned((n + BLOCK - 1) / BLOCK);
 
 /* The values of LOOP_OVER_IVECS(gv, is, ie, idx), spelled as in the macro. */
 loop_geom make_loop_geom(const grid_volume &gv, const ivec &is, const ivec &ie) {
-  if (gv.ntot() > size_t(INT32_MAX)) meep::abort("cuda backend: chunk too large for 32-bit index");
+  if (gv.ntot() > size_t(INT32_MAX)) meep::abort("GPU backend: chunk too large for 32-bit index");
   loop_geom g;
   const ptrdiff_t is1 = is.nested_loop_val(0), is2 = is.nested_loop_val(1),
                   is3 = is.nested_loop_val(2);

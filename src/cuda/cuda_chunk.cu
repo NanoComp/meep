@@ -442,7 +442,7 @@ void cuda_backend::build_chunk_plan(fields &f) {
         if (!p->data) continue;
         // (every layout starts with sz_data and ntot)
         if (static_cast<const lorentzian_data *>(p->data)->ntot != gv.ntot())
-          meep::abort("cuda backend: polarization data of a wrong size");
+          meep::abort("GPU backend: polarization data of a wrong size");
         pa.push_back(p);
       }
 
@@ -959,9 +959,9 @@ void cuda_backend::build_mlevel(const fields_chunk *fc, const polarization_state
   }
 }
 
-// MEEP_CUDA_FUSE_EH=0 disables fuse_eh
+// MEEP_GPU_FUSE_EH=0 disables fuse_eh
 static bool fuse_eh_enabled() {
-  static const int enabled = getenv("MEEP_CUDA_FUSE_EH") ? atoi(getenv("MEEP_CUDA_FUSE_EH")) : 1;
+  static const int enabled = getenv("MEEP_GPU_FUSE_EH") ? atoi(getenv("MEEP_GPU_FUSE_EH")) : 1;
   return enabled != 0;
 }
 
