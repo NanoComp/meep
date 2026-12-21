@@ -277,6 +277,11 @@ AS_IF([test "x$with_rccl" != xno], [
    CPPFLAGS=$save_CPPFLAGS; LIBS=$save_LIBS
    HIP_CPPFLAGS="$HIP_CPPFLAGS $RCCL_CPPFLAGS -DHAVE_NCCL"; HIP_LIBS="$HIP_LIBS $RCCL_LIBS"
 ])
+# --enable-ccache: the GPU compilers too (the wheels build the same GPU code for every Python)
+if test -n "$CCACHE"; then
+   if test -n "$NVCC"; then NVCC="$CCACHE $NVCC"; fi
+   if test -n "$HIPCC"; then HIPCC="$CCACHE $HIPCC"; fi
+fi
 AC_SUBST(NVCC)
 AC_SUBST(NVCC_CCBIN)
 AC_SUBST(NVCC_GENCODE)
