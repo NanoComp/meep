@@ -163,7 +163,7 @@ The GPU pays off most for large simulations. For example, a 3d simulation of 200
 AMD GPUs (HIP)
 --------------
 
-The same backend can be built with [HIP](https://rocm.docs.amd.com/projects/HIP/en/latest/) for AMD GPUs, by configuring Meep with `--with-hip` instead of `--with-cuda` (see [Build From Source](Build_From_Source.md#cuda)). The backends are then named `"hip"` and `"hip-single"`, and the rest of this page applies to them, with [RCCL](https://github.com/ROCm/rccl) in place of NCCL (`--with-nccl`) and `make HIP_FP_CONTRACT=fast` in place of `make NVCC_FMAD=true`. The environment variables keep their names (`MEEP_CUDA_DEVICE`, `MEEP_CUDA_TRANSPORT` and so on). It has been tested on AMD Instinct MI300X GPUs with ROCm 6.4, where in double precision its results are identical to those of the CPU bit for bit, as with CUDA.
+The same backend can be built with [HIP](https://rocm.docs.amd.com/projects/HIP/en/latest/) for AMD GPUs, by configuring Meep with `--with-hip` instead of `--with-cuda` (see [Build From Source](Build_From_Source.md#cuda)). The backends are then named `"hip"` and `"hip-single"`, and the rest of this page applies to them, with [RCCL](https://github.com/ROCm/rccl) in place of NCCL (`--with-nccl`) and `make HIP_FP_CONTRACT=fast` in place of `make NVCC_FMAD=true`. The environment variables keep their names (`MEEP_CUDA_DEVICE`, `MEEP_CUDA_TRANSPORT` and so on). It has been tested on AMD Instinct MI300X GPUs with ROCm 6.4: if Meep is compiled in double precision (the default), the default HIP backend `"hip"` gives results identical bit for bit to those of the CPU code, as `"cuda"` does.
 
 The Backend Interface
 ---------------------
