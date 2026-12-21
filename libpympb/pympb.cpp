@@ -254,12 +254,8 @@ mode_solver::mode_solver(int num_bands, double resolution[3], lattice lat, doubl
       last_parity(-2), iterations(0), eigensolver_flops(flops), geometry_list{},
       geometry_tree(NULL), vol(0), R{}, G{}, mdata(NULL), mtdata(NULL), curfield_band(0), H{},
       Hblock{}, muinvH{}, W{}, freqs(num_bands), verbose(verbose), deterministic(deterministic),
-      kpoint_index(0), curfield(NULL), curfield_type('-') {
-
-  // See geom-ctl-io-defaults.c in libctl
-  geometry_lattice = lat;
-  dimensions = dims;
-  ensure_periodicity = periodicity;
+      geometry_lattice_(lat), dimensions_(dims), ensure_periodicity_(periodicity), kpoint_index(0),
+      curfield(NULL), curfield_type('-') {
 
 #ifndef WITH_HERMITIAN_EPSILON
   meep_geom::medium_struct *m;
@@ -283,6 +279,17 @@ mode_solver::~mode_solver() {
   if (Hblock.data != H.data) { destroy_evectmatrix(Hblock); }
 
   if (muinvH.data != H.data) { destroy_evectmatrix(muinvH); }
+}
+
+// The libctl geometry routines read the lattice, dimensions, etc. from global variables that
+// are shared by every mode_solver and by Meep itself (which also sets geometry_center). Load
+// this solver's values before calling them, since anything may have changed the globals since
+// this solver was created or last used.
+void mode_solver::set_libctl_globals() {
+  geometry_lattice = geometry_lattice_;
+  geometry_center = {0, 0, 0};
+  dimensions = dimensions_;
+  ensure_periodicity = ensure_periodicity_;
 }
 
 int mode_solver::mean_epsmu(symmetric_matrix *meps, symmetric_matrix *meps_inv, mpb_real n[3],
@@ -718,6 +725,7 @@ void mode_solver::init(int p, bool reset_fields, geometric_object_list *geometry
                        meep_geom::material_data *_default_material) {
   int have_old_fields = 0;
 
+  set_libctl_globals();
   set_default_material(_default_material);
 
   n[0] = grid_size.x;
@@ -729,7 +737,7 @@ void mode_solver::init(int p, bool reset_fields, geometric_object_list *geometry
   }
 
   int true_rank = n[2] > 1 ? 3 : (n[1] > 1 ? 2 : 1);
-  if (true_rank < dimensions) { dimensions = true_rank; }
+  if (true_rank < dimensions) { dimensions = dimensions_ = true_rank; }
   else if (true_rank > dimensions) {
     if (mpb_verbosity > 0)
       meep::master_printf("WARNING: rank of grid is > dimensions.\n"
@@ -1552,15 +1560,15 @@ void mode_solver::set_grid_size(vector3 gs) {
   grid_size.z = gs.z;
 }
 
-int mode_solver::get_libctl_dimensions() { return dimensions; }
+int mode_solver::get_libctl_dimensions() { return dimensions_; }
 
-void mode_solver::set_libctl_dimensions(int val) { dimensions = val; }
+void mode_solver::set_libctl_dimensions(int val) { dimensions_ = val; }
 
-bool mode_solver::get_libctl_ensure_periodicity() { return ensure_periodicity; }
+bool mode_solver::get_libctl_ensure_periodicity() { return ensure_periodicity_; }
 
-void mode_solver::set_libctl_ensure_periodicity(bool val) { ensure_periodicity = val; }
+void mode_solver::set_libctl_ensure_periodicity(bool val) { ensure_periodicity_ = val; }
 
-void mode_solver::set_libctl_geometry_lattice(lattice val) { geometry_lattice = val; }
+void mode_solver::set_libctl_geometry_lattice(lattice val) { geometry_lattice_ = val; }
 
 void mode_solver::get_curfield(double *data, int size) {
   mpb_real *p = (mpb_real *)curfield;
@@ -1734,9 +1742,9 @@ mpb_real mode_solver::interp_val(vector3 p, int nx, int ny, int nz, int last_dim
   mpb_real rx, ry, rz, dx, dy, dz;
   int x, y, z, x2, y2, z2;
 
-  mpb_real latx = geometry_lattice.size.x == 0 ? 1e-20 : geometry_lattice.size.x;
-  mpb_real laty = geometry_lattice.size.y == 0 ? 1e-20 : geometry_lattice.size.y;
-  mpb_real latz = geometry_lattice.size.z == 0 ? 1e-20 : geometry_lattice.size.z;
+  mpb_real latx = geometry_lattice_.size.x == 0 ? 1e-20 : geometry_lattice_.size.x;
+  mpb_real laty = geometry_lattice_.size.y == 0 ? 1e-20 : geometry_lattice_.size.y;
+  mpb_real latz = geometry_lattice_.size.z == 0 ? 1e-20 : geometry_lattice_.size.z;
 
   rx = modf(p.x / latx + 0.5, &ipart);
   if (rx < 0) rx += 1;
@@ -1864,9 +1872,9 @@ cvector3 mode_solver::get_field_point(vector3 p) {
   field[2] = f_interp_cval(p, mdata, &curfield[2].re, 6);
 
   if (curfield_type != 'v') {
-    mpb_real latx = geometry_lattice.size.x == 0 ? 1e-20 : geometry_lattice.size.x;
-    mpb_real laty = geometry_lattice.size.y == 0 ? 1e-20 : geometry_lattice.size.y;
-    mpb_real latz = geometry_lattice.size.z == 0 ? 1e-20 : geometry_lattice.size.z;
+    mpb_real latx = geometry_lattice_.size.x == 0 ? 1e-20 : geometry_lattice_.size.x;
+    mpb_real laty = geometry_lattice_.size.y == 0 ? 1e-20 : geometry_lattice_.size.y;
+    mpb_real latz = geometry_lattice_.size.z == 0 ? 1e-20 : geometry_lattice_.size.z;
 
     double phase_phi = TWOPI * (cur_kvector.x * (p.x / latx) + cur_kvector.y * (p.y / laty) +
                                 cur_kvector.z * (p.z / latz));
@@ -2361,6 +2369,7 @@ double mode_solver::compute_energy_in_objects(geometric_object_list objects) {
     return 0.0;
   }
 
+  set_libctl_globals();
   geom_fix_object_list(objects);
 
   int n1 = mdata->nx;
@@ -2419,9 +2428,9 @@ cnumber mode_solver::compute_field_integral(field_integral_func field_func,
   int n2 = mdata->ny;
   int n3 = mdata->nz;
 
-  mpb_real latx = geometry_lattice.size.x == 0 ? 1e-20 : geometry_lattice.size.x;
-  mpb_real laty = geometry_lattice.size.y == 0 ? 1e-20 : geometry_lattice.size.y;
-  mpb_real latz = geometry_lattice.size.z == 0 ? 1e-20 : geometry_lattice.size.z;
+  mpb_real latx = geometry_lattice_.size.x == 0 ? 1e-20 : geometry_lattice_.size.x;
+  mpb_real laty = geometry_lattice_.size.y == 0 ? 1e-20 : geometry_lattice_.size.y;
+  mpb_real latz = geometry_lattice_.size.z == 0 ? 1e-20 : geometry_lattice_.size.z;
 
   mpb_real s1 = latx / n1;
   mpb_real s2 = laty / n2;
@@ -2751,12 +2760,12 @@ cnumber mode_solver::transformed_overlap(matrix3x3 W, vector3 w) {
   n2 = mdata->ny;
   n3 = mdata->nz;
 
-  s1 = geometry_lattice.size.x / n1; /* pixel spacings */
-  s2 = geometry_lattice.size.y / n2;
-  s3 = geometry_lattice.size.z / n3;
-  c1 = n1 <= 1 ? 0 : geometry_lattice.size.x * 0.5; /* offsets (negative) */
-  c2 = n2 <= 1 ? 0 : geometry_lattice.size.y * 0.5;
-  c3 = n3 <= 1 ? 0 : geometry_lattice.size.z * 0.5;
+  s1 = geometry_lattice_.size.x / n1; /* pixel spacings */
+  s2 = geometry_lattice_.size.y / n2;
+  s3 = geometry_lattice_.size.z / n3;
+  c1 = n1 <= 1 ? 0 : geometry_lattice_.size.x * 0.5; /* offsets (negative) */
+  c2 = n2 <= 1 ? 0 : geometry_lattice_.size.y * 0.5;
+  c3 = n3 <= 1 ? 0 : geometry_lattice_.size.z * 0.5;
 
   detW = matrix3x3_determinant(W);
   if (fabs(fabs(detW) - 1.0) > 1e-12) {
@@ -2769,13 +2778,13 @@ cnumber mode_solver::transformed_overlap(matrix3x3 W, vector3 w) {
    * for this difference. We transform W to a Cartesian basis Wc = RWR⁻¹ (with
    * R = geometry_lattice.basis, a matrix w/ columns of Cartesian basis vectors) and
    * then use Wc to transform vector fields.                                           */
-  Wc = matrix3x3_mult(matrix3x3_mult(geometry_lattice.basis, W),
-                      matrix3x3_inverse(geometry_lattice.basis));
+  Wc = matrix3x3_mult(matrix3x3_mult(geometry_lattice_.basis, W),
+                      matrix3x3_inverse(geometry_lattice_.basis));
 
   /* hoist rescalings outside the loop (maybe licm takes care of it, but do it anyway) */
-  kvector.x *= TWOPI / (geometry_lattice.size.x == 0 ? 1e-20 : geometry_lattice.size.x);
-  kvector.y *= TWOPI / (geometry_lattice.size.y == 0 ? 1e-20 : geometry_lattice.size.y);
-  kvector.z *= TWOPI / (geometry_lattice.size.z == 0 ? 1e-20 : geometry_lattice.size.z);
+  kvector.x *= TWOPI / (geometry_lattice_.size.x == 0 ? 1e-20 : geometry_lattice_.size.x);
+  kvector.y *= TWOPI / (geometry_lattice_.size.y == 0 ? 1e-20 : geometry_lattice_.size.y);
+  kvector.z *= TWOPI / (geometry_lattice_.size.z == 0 ? 1e-20 : geometry_lattice_.size.z);
 
   /* loop over coordinates (introduces int vars `i1`, `i2`, `i3`, `xyz_index`) */
   LOOP_XYZ(mdata) { /* implies two opening braces `{{` */
