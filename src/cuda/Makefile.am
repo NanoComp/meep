@@ -20,7 +20,8 @@ SUFFIXES = .cu
 # host code they mirror and GPU steps equal CPU steps bitwise.  "make NVCC_FMAD=true" builds
 # faster kernels whose results differ from the CPU in the last bits.
 NVCC_FMAD = false
-NVCCFLAGS = -O3 -std=c++17 $(NVCC_GENCODE) -ccbin $(NVCC_CCBIN) --expt-relaxed-constexpr \
+# --threads 0: compile the GPU code of the architectures in parallel
+NVCCFLAGS = -O3 -std=c++17 $(NVCC_GENCODE) --threads 0 -ccbin $(NVCC_CCBIN) --expt-relaxed-constexpr \
 	-fmad=$(NVCC_FMAD) -Xcompiler=-Wall
 NVCC_V = $(NVCC_V_@AM_V@)
 NVCC_V_ = $(NVCC_V_@AM_DEFAULT_V@)

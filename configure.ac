@@ -149,8 +149,21 @@ AC_SUBST(SWIG_CXXFLAGS)
 
 AC_ARG_WITH(cuda, [AS_HELP_STRING([--with-cuda@<:@=DIR@:>@],[build the CUDA GPU backend (CUDA toolkit in DIR)])],
             [], [with_cuda=no])
-AC_ARG_WITH(cuda-architectures, [AS_HELP_STRING([--with-cuda-architectures=LIST],[CUDA compute capabilities to build for, e.g. "80,90" (default 80)])],
-            [cuda_architectures=$withval], [cuda_architectures=80])
+AC_ARG_WITH(cuda-architectures, [AS_HELP_STRING([--with-cuda-architectures=LIST],[CUDA compute capabilities to build for, e.g. "80,90"; native for the GPUs of this machine; all-major (the default) for every GPU generation of the CUDA toolkit])],
+            [cuda_architectures=$withval], [cuda_architectures=all-major])
+# The GPU code of each architecture, and the PTX of the newest one, which the driver compiles for
+# newer GPUs when the program loads (-arch=all-major embeds it too).
+case "$cuda_architectures" in
+   native) NVCC_GENCODE="-arch=native" ;;
+   all | all-major) NVCC_GENCODE="-arch=$cuda_architectures -Wno-deprecated-gpu-targets" ;;
+   *)
+      NVCC_GENCODE=""
+      for arch in `echo "$cuda_architectures" | tr ',;' '  '`; do
+         NVCC_GENCODE="$NVCC_GENCODE -gencode=arch=compute_$arch,code=sm_$arch"
+      done
+      newest=`echo "$cuda_architectures" | tr ',;' '\n\n' | sort -n | tail -n 1`
+      NVCC_GENCODE="$NVCC_GENCODE -gencode=arch=compute_$newest,code=compute_$newest" ;;
+esac
 # AS_IF, not a shell if: the header and function checks AC_REQUIRE macros (EGREP, CXXCPP)
 # that later checks use even without CUDA, and AS_IF expands those before the condition
 AS_IF([test "x$with_cuda" != xno], [
@@ -160,10 +173,6 @@ AS_IF([test "x$with_cuda" != xno], [
    if test -z "$CUDA_HOME"; then CUDA_HOME=`dirname $NVCC`; CUDA_HOME=`dirname $CUDA_HOME`; fi
    CUDA_CPPFLAGS="-I$CUDA_HOME/include"
    CUDA_LIBS="-L$CUDA_HOME/lib64 -Wl,-rpath,$CUDA_HOME/lib64 -lcudart"
-   NVCC_GENCODE=""
-   for arch in `echo "$cuda_architectures" | tr ',;' '  '`; do
-      NVCC_GENCODE="$NVCC_GENCODE -gencode=arch=compute_$arch,code=sm_$arch"
-   done
    # the host compiler for nvcc: plain C++ even when CXX is an MPI wrapper
    test -z "$NVCC_CCBIN" && NVCC_CCBIN=g++
    save_CPPFLAGS=$CPPFLAGS; save_LIBS=$LIBS
@@ -202,10 +211,6 @@ AS_IF([test "x$with_hip" != xno], [
       CUDA_HOME=${CUDA_PATH:-/usr/local/cuda}
       CUDA_LIBS="-L$CUDA_HOME/lib64 -Wl,-rpath,$CUDA_HOME/lib64 -lcudart"
       NVCC=$HIPCC
-      NVCC_GENCODE=""
-      for arch in `echo "$cuda_architectures" | tr ',;' '  '`; do
-         NVCC_GENCODE="$NVCC_GENCODE -gencode=arch=compute_$arch,code=sm_$arch"
-      done
       test -z "$NVCC_CCBIN" && NVCC_CCBIN=g++
    fi
    save_CPPFLAGS=$CPPFLAGS; save_LIBS=$LIBS

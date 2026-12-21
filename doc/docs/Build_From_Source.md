@@ -275,7 +275,7 @@ Build the CUDA backend, which takes the timesteps on an NVIDIA GPU (see [GPU Acc
 
 **`--with-cuda-architectures=list`**
 —
-The [compute capabilities](https://developer.nvidia.com/cuda-gpus) of the GPUs to compile the CUDA backend for, as a comma-separated list without dots, e.g. `80` (the default) for NVIDIA A100 GPUs or `80,90` for A100 and H100 GPUs.
+The [compute capabilities](https://developer.nvidia.com/cuda-gpus) of the GPUs to compile the CUDA backend for, as a comma-separated list without dots, e.g. `80,90` for NVIDIA A100 and H100 GPUs. The backend also contains the GPU code in the portable PTX form for the newest of them, which the NVIDIA driver compiles for newer GPUs when a program first uses them. `native` compiles only for the GPUs of the build machine, which builds fastest, and `all-major` (the default) for every GPU generation the CUDA Toolkit supports.
 
 **`--with-hip[=dir]`**
 —
