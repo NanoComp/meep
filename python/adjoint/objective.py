@@ -391,9 +391,11 @@ class FourierFields(ObjectiveQuantity):
             self.volume.swigobj, self.component, self.sim.fields, dJ
         )
 
+        if all_fouriersrcdata:
+            normalization = self._adj_src_scale(include_resolution=False)
         for fourier_data in all_fouriersrcdata:
             amp_arr = np.array(fourier_data.amp_arr).reshape(-1, self.num_freq)
-            scale = amp_arr * self._adj_src_scale(include_resolution=False)
+            scale = amp_arr * normalization
 
             if self.num_freq == 1:
                 sources += [
