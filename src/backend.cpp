@@ -54,8 +54,9 @@ void register_backend(const char *name, backend_factory make) { backend_registry
 /* The GPU backends are libraries of their own (configure --with-cuda and --with-hip, src/cuda and
    src/hip), so that libmeep does not depend on a GPU runtime.  The library of a backend is loaded
    the first time the backend is asked for, from the directories in the environment variable
-   MEEP_BACKEND_PATH and then from where it is installed, and it registers its backends.  A
-   library from another build of Meep is refused, since it uses the internals of libmeep. */
+   MEEP_BACKEND_PATH and then from where it is installed, and it registers its backends if this
+   process has a GPU for them.  A library from another build of Meep is refused, since it uses
+   the internals of libmeep. */
 static const char *backend_library(const string &name) {
   if (name == "cuda" || name == "cuda-single") return "meep-cuda.so";
   if (name == "hip" || name == "hip-single") return "meep-hip.so";
@@ -83,9 +84,11 @@ static bool load_backend_library(const string &name, string &error) {
                  "e.g. /opt/rocm/lib)";
       return false;
     }
-    int (*init)(const char *) = (int (*)(const char *))dlsym(handle, "meep_backend_library_init");
-    if (!init || init(MEEP_BUILD_ID)) {
-      error = file + " comes from another build of Meep";
+    typedef const char *(*init_function)(const char *);
+    init_function init = (init_function)dlsym(handle, "meep_backend_library_init");
+    const char *why = init ? init(MEEP_BUILD_ID) : "not a Meep backend library";
+    if (why) {
+      error = file + ": " + why;
       return false;
     }
     return true;
@@ -94,9 +97,10 @@ static bool load_backend_library(const string &name, string &error) {
   return false;
 }
 
+// the backends that can be used in this process: GPU backends only if they find a GPU
 vector<string> registered_backends() {
   string error;
-  for (const char *name : {"cuda", "hip"}) // whichever libraries load
+  for (const char *name : {"cuda", "hip"}) // whichever libraries load and find a GPU
     if (!backend_registry().count(name)) load_backend_library(name, error);
   vector<string> names;
   for (const auto &entry : backend_registry())

@@ -1260,16 +1260,24 @@ fields_backend *make_cuda_single_backend(const fields &f); // cuda_single_backen
 
 /* The entry point of the backend library (meep-cuda.so, or meep-hip.so), which libmeep calls when
    it loads the library (see src/backend.cpp): registers the backends, unless libmeep comes from
-   another build. */
-extern "C" int meep_backend_library_init(const char *build_id) {
-  if (strcmp(build_id, MEEP_BUILD_ID)) return 1;
+   another build or this process has no GPU, and then returns the reason. */
+extern "C" const char *meep_backend_library_init(const char *build_id) {
+  if (strcmp(build_id, MEEP_BUILD_ID)) return "from another build of Meep";
+  int count = 0;
+  const cudaError_t err = cudaGetDeviceCount(&count);
+  if (err != cudaSuccess) {
+    static string why;
+    why = string("no usable GPU (") + cudaGetErrorString(err) + ")";
+    return why.c_str();
+  }
+  if (count < 1) return "no GPU found";
   register_backend(MEEP_GPU_NAME, make_cuda_backend);
 #if MEEP_SINGLE // single-precision fields on the GPU: the same backend in this build
   register_backend(MEEP_GPU_NAME "-single", make_cuda_backend);
 #else
   register_backend(MEEP_GPU_NAME "-single", make_cuda_single_backend);
 #endif
-  return 0;
+  return NULL;
 }
 #endif
 

@@ -140,6 +140,7 @@ print("smoke test passed")
 if sys.platform.startswith("linux"):
     import platform
 
+    print(f"backends here: {mp.registered_backends()}")
     gpu = ["cuda", "cuda-single"]
     if platform.machine() == "x86_64":
         gpu += ["hip", "hip-single"]

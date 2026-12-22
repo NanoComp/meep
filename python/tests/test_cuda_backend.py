@@ -26,13 +26,9 @@ import meep as mp
 
 
 def _available(backend):
-    try:
-        sim = mp.Simulation(cell_size=mp.Vector3(1, 1), resolution=4, backend=backend)
-        sim.init_sim()
-        # (in a single-precision build, "cuda-single" is "cuda")
-        return sim.fields.backend_name() in (backend, backend.replace("-single", ""))
-    except Exception:  # not registered (ValueError), or no usable GPU
-        return False
+    # registered_backends lists a GPU backend only if it finds a GPU; trying the backend instead
+    # would stop an MPI run when it fails
+    return backend in mp.registered_backends()
 
 
 # the backend tested: "cuda" or "cuda-single", or in a HIP build "hip" or "hip-single"
