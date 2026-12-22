@@ -144,7 +144,7 @@ jobs:
       run: |
         sudo apt-get -y update
         sudo apt-get -y install autoconf automake libfftw3-dev liblapack-dev libhdf5-serial-dev \
-          libpng-dev libtool swig wget
+          guile-3.0-dev libpng-dev libtool swig wget
 
     - name: Install the CUDA toolkit (NVIDIA's apt repository)
       run: |
@@ -172,12 +172,14 @@ jobs:
         repository: NanoComp/mpb
         path: mpb-src
 
-    # without Guile: Meep is built without Scheme, so it needs only libctlgeom from libctl and
-    # libmpb from MPB, not their Guile front ends
+    # Meep is built without Scheme, so it needs only libctlgeom from libctl and libmpb from MPB.
+    # Building libctl from git still needs Guile: its gen-ctl-io (a Guile script) generates
+    # libctlgeom's sources (utils/geom-ctl-io.c and ctlgeom-types.h), which only the release
+    # tarballs include.  MPB is built without its Guile front end.
     - name: Build and install libctl, harminv, and MPB
       run: |
         export CPPFLAGS="-I${HOME}/local/include ${CPPFLAGS}" LDFLAGS="-L${HOME}/local/lib ${LDFLAGS}"
-        (cd libctl-src && sh autogen.sh --prefix="${HOME}/local" --enable-shared --without-guile && make -j "$(nproc)" && make install)
+        (cd libctl-src && sh autogen.sh --prefix="${HOME}/local" --enable-shared && make -j "$(nproc)" && make install)
         (cd harminv-src && sh autogen.sh --prefix="${HOME}/local" --enable-shared && make -j "$(nproc)" && make install)
         (cd mpb-src && sh autogen.sh --prefix="${HOME}/local" --enable-shared LIBS=-ldl \
           --without-libctl --with-hermitian-eps && make -j "$(nproc)" && make install)
