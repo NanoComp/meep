@@ -1,15 +1,49 @@
 name: build with CUDA or HIP
 
 # Compiles the optional GPU backend (src/cuda) without running it, with CUDA (MPI and NCCL) and with
-# HIP for AMD GPUs (MPI and RCCL): GitHub-hosted runners have no GPU.  The GPU tests run in "make
-# check" on a machine with a GPU (python/tests/test_cuda_backend.py, which skips itself without one).
+# HIP for AMD GPUs (MPI and RCCL), on standard GitHub-hosted runners have no GPU.
+#
+# The test suite runs with the CUDA backend on a GPU-hosted runner (job "test-gpu") only for pull
+# requests that change files in src/cuda/, or when the workflow is triggered manually
+# (workflow_dispatch).  The runner's label is the repository variable GPU_RUNNER (default
+# "gpu-runner"), and the CUDA architectures to build for are GPU_CUDA_ARCHITECTURES (default
+# "75,80,86,89,90").
 
 on:
   pull_request:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: read
+  pull-requests: read
+
 jobs:
+  # decides whether to run the GPU tests: for a pull request that changes src/cuda/, or when
+  # triggered manually
+  gpu-changes:
+    name: "Check for changes in src/cuda"
+    runs-on: ubuntu-24.04
+    outputs:
+      run-gpu-tests: ${{ steps.check.outputs.run }}
+    steps:
+    - name: Check the event and the files changed by the pull request
+      id: check
+      env:
+        GH_TOKEN: ${{ github.token }}
+        EVENT: ${{ github.event_name }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+      run: |
+        run=false
+        if [ "$EVENT" = workflow_dispatch ]; then
+          run=true
+        elif [ "$EVENT" = pull_request ]; then
+         files=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files" --jq '.[].filename')
+         if printf '%s\n' "$files" | grep -q '^src/cuda/'; then run=true; fi
+        fi
+        echo "run=${run}" >> "$GITHUB_OUTPUT"
+        echo "run the GPU tests: ${run}"
+
   build:
     name: "CUDA 12, MPI, NCCL (compile only)"
     runs-on: ubuntu-24.04
@@ -19,7 +53,7 @@ jobs:
     - name: Install dependencies
       run: |
         sudo apt-get -y update
-        sudo apt-get -y install autoconf automake libaec-dev libctl-dev libfftw3-dev libgsl-dev libharminv-dev \
+        sudo apt-get -y install autoconf automake libaec-dev libctl-dev libfftw3-dev libharminv-dev \
           libtool mpb mpb-dev libopenmpi-dev openmpi-bin libhdf5-openmpi-dev
 
     - name: Install the CUDA toolkit and NCCL (NVIDIA's apt repository)
@@ -60,7 +94,7 @@ jobs:
     - name: Install dependencies
       run: |
         sudo apt-get -y update
-        sudo apt-get -y install autoconf automake libaec-dev libctl-dev libfftw3-dev libgsl-dev libharminv-dev \
+        sudo apt-get -y install autoconf automake libaec-dev libctl-dev libfftw3-dev libharminv-dev \
           libtool mpb mpb-dev libopenmpi-dev openmpi-bin libhdf5-openmpi-dev
 
     - name: Install HIP and RCCL (AMD's apt repository)
@@ -88,3 +122,108 @@ jobs:
 
     - name: Build
       run: make -j "$(nproc)"
+
+  test-gpu:
+    name: "CUDA 12, serial, test suite on a GPU"
+    needs: gpu-changes
+    if: needs.gpu-changes.outputs.run-gpu-tests == 'true'
+    runs-on: ${{ vars.GPU_RUNNER || 'gpu-runner' }}
+    timeout-minutes: 60
+    env:
+      CPPFLAGS: -I/usr/include/hdf5/serial
+      LDFLAGS: -L/usr/lib/x86_64-linux-gnu/hdf5/serial
+      CUDA_ARCHITECTURES: ${{ vars.GPU_CUDA_ARCHITECTURES || '75,80,86,89,90' }}
+
+    steps:
+    - name: Check for a GPU
+      run: nvidia-smi
+
+    - name: Install dependencies
+      run: |
+        sudo apt-get -y update
+        sudo apt-get -y install autoconf automake libfftw3-dev liblapack-dev libhdf5-serial-dev \
+          libpng-dev libtool swig wget
+
+    - name: Install the CUDA toolkit (NVIDIA's apt repository)
+      run: |
+        wget -q https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb
+        sudo dpkg -i cuda-keyring_1.1-1_all.deb
+        sudo apt-get -y update
+        sudo apt-get -y install cuda-nvcc-12-8 cuda-cudart-dev-12-8
+        echo "/usr/local/cuda-12.8/bin" >> "$GITHUB_PATH"
+
+    - name: Checkout libctl repository
+      uses: actions/checkout@v7
+      with:
+        repository: NanoComp/libctl
+        path: libctl-src
+
+    - name: Checkout harminv repository
+      uses: actions/checkout@v7
+      with:
+        repository: NanoComp/harminv
+        path: harminv-src
+
+    - name: Checkout MPB repository
+      uses: actions/checkout@v7
+      with:
+        repository: NanoComp/mpb
+        path: mpb-src
+
+    # without Guile: Meep is built without Scheme, so it needs only libctlgeom from libctl and
+    # libmpb from MPB, not their Guile front ends
+    - name: Build and install libctl, harminv, and MPB
+      run: |
+        export CPPFLAGS="-I${HOME}/local/include ${CPPFLAGS}" LDFLAGS="-L${HOME}/local/lib ${LDFLAGS}"
+        (cd libctl-src && sh autogen.sh --prefix="${HOME}/local" --enable-shared --without-guile && make -j "$(nproc)" && make install)
+        (cd harminv-src && sh autogen.sh --prefix="${HOME}/local" --enable-shared && make -j "$(nproc)" && make install)
+        (cd mpb-src && sh autogen.sh --prefix="${HOME}/local" --enable-shared LIBS=-ldl \
+          --without-libctl --with-hermitian-eps && make -j "$(nproc)" && make install)
+
+    - name: Checkout Meep repository
+      uses: actions/checkout@v7
+      with:
+        path: meep
+
+    - name: Set up Python
+      uses: actions/setup-python@v7
+      with:
+        python-version: '3.11'
+
+    - name: Install Python dependencies
+      run: |
+        python -m pip install --upgrade pip wheel
+        pip install -r meep/python/requirements.txt
+
+    - name: Configure
+      working-directory: meep
+      run: |
+       autoreconf --verbose --install --symlink --force
+       ./configure --enable-maintainer-mode --without-mpi --without-scheme --prefix="${HOME}/local" \
+         --with-cuda=/usr/local/cuda-12.8 --with-cuda-architectures="${CUDA_ARCHITECTURES}" \
+         CPPFLAGS="-I${HOME}/local/include ${CPPFLAGS}" \
+         LDFLAGS="-L${HOME}/local/lib -Wl,-rpath,${HOME}/local/lib ${LDFLAGS}"
+       grep -E 'define HAVE_CUDA' config.h
+
+    - name: Build
+      working-directory: meep
+      run: make -j "$(nproc)"
+
+    - name: Run the test suite (python/tests/test_cuda_backend.py compares GPU and CPU runs)
+      working-directory: meep
+      run: make check
+
+    - name: Run the Python tests with the CUDA backend
+      working-directory: meep
+      env:
+        MEEP_BACKEND: cuda
+      run: make -C python check
+
+    - name: Archive test logs
+      if: failure()
+      uses: actions/upload-artifacts@v7
+      with:
+        name: gpu-tests-logs
+        path: |
+          meep/tests/test-suite.log
+          meep/python/test-suite.log
