@@ -215,15 +215,21 @@ jobs:
       working-directory: meep
       run: make -j "$(nproc)"
 
-    - name: Run the test suite (python/tests/test_cuda_backend.py compares GPU and CPU runs)
+    # Only the tests that compare GPU and CPU runs: the rest of the test suite runs on the CPU in
+    # build-ci.yml, and libmeep is the same with or without --with-cuda (the CUDA backend is a
+    # separate library, src/cuda/meep-cuda.so, which libmeep loads on demand).
+    - name: Run the tests that compare GPU and CPU runs
       working-directory: meep
-      run: make check
+      run: |
+        make -C tests check TESTS=backend_contract
+        make -C python -j "$(nproc)" check TESTS="tests/test_cuda_backend.py tests/test_adjoint_cuda.py"
 
+    # Several tests at once (each its own process) share the GPU
     - name: Run the Python tests with the CUDA backend
       working-directory: meep
       env:
         MEEP_BACKEND: cuda
-      run: make -C python check
+      run: make -C python -j "$(nproc)" check
 
     - name: Archive test logs
       if: failure()
