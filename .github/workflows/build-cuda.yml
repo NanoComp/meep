@@ -209,7 +209,7 @@ jobs:
          --with-cuda=/usr/local/cuda-12.8 --with-cuda-architectures="${CUDA_ARCHITECTURES}" \
          CPPFLAGS="-I${HOME}/local/include ${CPPFLAGS}" \
          LDFLAGS="-L${HOME}/local/lib -Wl,-rpath,${HOME}/local/lib ${LDFLAGS}"
-       grep -E 'define HAVE_CUDA' config.h
+       grep -E '^(NVCC_GENCODE|CUDA_CPPFLAGS|CUDA_LIBS) =' src/cuda/Makefile
 
     - name: Build
       working-directory: meep
