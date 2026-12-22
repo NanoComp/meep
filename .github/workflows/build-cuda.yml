@@ -44,7 +44,7 @@ jobs:
         ./configure --enable-maintainer-mode --with-mpi --without-python --without-scheme --with-hdf5 \
           --with-cuda=/usr/local/cuda-12.8 --with-cuda-architectures=80,90 ${nccl} \
           CC=mpicc CXX=mpic++ CPPFLAGS=-I/usr/include/hdf5/openmpi LDFLAGS=-L/usr/lib/x86_64-linux-gnu/hdf5/openmpi
-        grep -E 'define HAVE_(CUDA|NCCL)' config.h
+        grep -E '^(NVCC_GENCODE|CUDA_CPPFLAGS|CUDA_LIBS) =' src/cuda/Makefile
 
     - name: Build
       run: make -j "$(nproc)"
@@ -84,7 +84,7 @@ jobs:
         ./configure --enable-maintainer-mode --with-mpi --without-python --without-scheme --with-hdf5 \
           --with-hip=/opt/rocm --with-hip-architectures=gfx90a,gfx942 --with-rccl \
           CC=mpicc CXX=mpic++ CPPFLAGS=-I/usr/include/hdf5/openmpi LDFLAGS=-L/usr/lib/x86_64-linux-gnu/hdf5/openmpi
-        grep -E 'define HAVE_(CUDA|HIP|NCCL)' config.h
+        grep -E '^(HIP_PLATFORM|HIP_CPPFLAGS|HIP_LIBS|HIP_OFFLOAD) =' src/hip/Makefile
 
     - name: Build
       run: make -j "$(nproc)"
