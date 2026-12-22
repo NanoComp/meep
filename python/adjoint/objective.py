@@ -391,43 +391,42 @@ class FourierFields(ObjectiveQuantity):
             self.volume.swigobj, self.component, self.sim.fields, dJ
         )
 
-        # All chunks of this monitor use the same temporal basis. Register it
-        # in the same order on every rank, even those without local DFT data.
-        # Boundary interpolation can send source points to those ranks (#2839).
-        filtered = None
-        if all_fouriersrcdata:
-            normalization = self._adj_src_scale(include_resolution=False)
-        elif self.yee_grid:
-            return []
-        else:
-            # A registration-only IndexedSource has no spatial amplitudes.
+        # Interpolation can send boundary sources to ranks with no DFT data.
+        # Register their time profiles there too, without adding local points.
+        if not all_fouriersrcdata and not self.yee_grid:
             all_fouriersrcdata = [None]
 
+        time_src_bf = None
         for fourier_data in all_fouriersrcdata:
             if fourier_data is None:
                 scale = np.empty((0, self.num_freq), dtype=np.complex128)
             else:
                 amp_arr = np.array(fourier_data.amp_arr).reshape(-1, self.num_freq)
-                scale = amp_arr * normalization
+                scale = amp_arr * self._adj_src_scale(include_resolution=False)
+
             if self.num_freq == 1:
-                sources.append(
+                sources += [
                     mp.IndexedSource(
                         time_src, fourier_data, scale[:, 0], not self.yee_grid
                     )
-                )
-                continue
-
-            if filtered is None:
-                filtered = FilteredSource(
+                ]
+            else:
+                src = FilteredSource(
                     time_src.frequency, self._frequencies, scale, self.sim.fields.dt
                 )
-                nodes = filtered.nodes
-            else:
-                nodes, _ = filtered.estimate_impulse_response(scale)
-            sources.extend(
-                mp.IndexedSource(src, fourier_data, amplitudes, not self.yee_grid)
-                for src, amplitudes in zip(filtered.time_src_bf, nodes)
-            )
+                # Reuse the same source IDs regardless of the local chunk count.
+                if time_src_bf is None:
+                    time_src_bf = src.time_src_bf
+                num_basis, num_pts = src.nodes.shape
+                for basis_i in range(num_basis):
+                    sources += [
+                        mp.IndexedSource(
+                            time_src_bf[basis_i],
+                            fourier_data,
+                            src.nodes[basis_i],
+                            not self.yee_grid,
+                        )
+                    ]
         return sources
 
     def __call__(self):
