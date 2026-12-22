@@ -4,6 +4,8 @@
 
  **Meep** is a free and open-source software package for simulating [electromagnetics](https://en.wikipedia.org/wiki/Electromagnetism) across a broad range of applications using the [finite-difference time-domain](https://en.wikipedia.org/wiki/Finite-difference_time-domain_method) (**FDTD**) method.
 
+## New: [GPU acceleration](GPU_Acceleration.md)!
+
 Key Features
 ------------
 
@@ -11,6 +13,7 @@ Key Features
 -   Complete **scriptability** via [Python](Python_Tutorials/Basics.md), [Scheme](Scheme_Tutorials/Basics.md), or [C++](C++_Tutorial.md) APIs.
 -   Simulation in **1d, 2d, 3d**, and **[cylindrical](Exploiting_Symmetry.md#cylindrical-symmetry)** coordinates.
 -   Distributed memory [parallelism](Parallel_Meep.md) on any system supporting [MPI](https://en.wikipedia.org/wiki/MPI).
+-   Optional [GPU acceleration](GPU_Acceleration.md) of the timestepping on NVIDIA and AMD GPUs, with bitwise-identical results in double precision.
 -   Portable to any Unix-like operating system such as [Linux](https://en.wikipedia.org/wiki/Linux), [macOS](https://en.wikipedia.org/wiki/macOS), and [FreeBSD](https://en.wikipedia.org/wiki/FreeBSD).
 -   **Precompiled binary packages** of official releases via [Conda](Installation.md#conda-packages).
 -   Variety of arbitrary [material](Materials.md) types: **anisotropic** electric permittivity ε and magnetic permeability μ, along with **dispersive** ε(ω) and μ(ω) including loss/gain, **nonlinear** (Kerr & Pockels) dielectric and magnetic materials, electric/magnetic **conductivities** σ, **saturable** gain/absorption, and **gyrotropic** media (magneto-optical effects).
