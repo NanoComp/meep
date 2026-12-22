@@ -223,7 +223,7 @@ jobs:
 
     - name: Archive test logs
       if: failure()
-      uses: actions/upload-artifacts@v7
+      uses: actions/upload-artifact@v7
       with:
         name: gpu-tests-logs
         path: |
