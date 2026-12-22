@@ -83,6 +83,7 @@ TESTS =                                        \
     $(TEST_DIR)/test_pml_cyl.py                \
     $(TEST_DIR)/test_physical.py               \
     $(TEST_DIR)/test_planewave_1D.py           \
+    $(TEST_DIR)/test_precision.py              \
     $(TEST_DIR)/test_prism.py                  \
     $(TEST_DIR)/test_pw_source.py              \
     $(TEST_DIR)/test_refl_angular.py           \
@@ -288,6 +289,23 @@ $(SWIG_OBJS): CXXFLAGS += $(SWIG_OPT_CXXFLAGS)
 
 pkgpyexec_LTLIBRARIES = _meep.la
 
+# configure --with-precision=both: the same module in single precision, _meep_single, which
+# _precision.py imports instead with MEEP_PRECISION=single.  Its source is that of _meep with the
+# module renamed.
+if BOTH_PRECISIONS
+pkgpyexec_LTLIBRARIES += _meep_single.la
+nodist__meep_single_la_SOURCES = meep-python-single.cxx
+_meep_single_la_LIBADD = $(top_builddir)/src/libmeep_single.la $(PYTHON_LIBS)
+_meep_single_la_LDFLAGS = $(_meep_la_LDFLAGS)
+_meep_single_la_CPPFLAGS = $(_meep_la_CPPFLAGS) -DMEEP_SINGLE=1
+_meep_single_la_LIBTOOLFLAGS = --tag=disable-static
+SWIG_OBJS += _meep_single_la-meep-python-single.lo
+CLEANFILES += meep-python-single.cxx
+MEEP_SINGLE_LA = _meep_single.la
+endif
+meep-python-single.cxx: meep-python.cxx
+	sed -e 's/PyInit__meep$$/PyInit__meep_single/' -e 's/"_meep"$$/"_meep_single"/' $< > $@
+
 ######################################################################
 # instructions for building the _mpb binary library that implements
 # the low-level interface between python codes and the libmpb C++ library
@@ -305,6 +323,19 @@ if WITH_MPB
   _mpb_la_CPPFLAGS = $(PYTHON_INCLUDES) $(AM_CPPFLAGS) $(SWIG_WARN_FLAGS)
   _mpb_la_LIBTOOLFLAGS = --tag=disable-static
   SWIG_OBJS += _mpb_la-mpb-python.lo
+if BOTH_PRECISIONS
+  pympb_LTLIBRARIES += _mpb_single.la
+  nodist__mpb_single_la_SOURCES = mpb-python-single.cxx
+  _mpb_single_la_LIBADD = $(PYTHON_LIBS) $(top_builddir)/libpympb/libpympb_single.la $(top_builddir)/src/libmeep_single.la
+  _mpb_single_la_LDFLAGS = $(_mpb_la_LDFLAGS)
+  _mpb_single_la_CPPFLAGS = $(_mpb_la_CPPFLAGS) -DMEEP_SINGLE=1
+  _mpb_single_la_LIBTOOLFLAGS = --tag=disable-static
+  SWIG_OBJS += _mpb_single_la-mpb-python-single.lo
+  CLEANFILES += mpb-python-single.cxx
+  MPB_SINGLE_LA = _mpb_single.la
+endif
+mpb-python-single.cxx: mpb-python.cxx
+	sed -e 's/PyInit__mpb$$/PyInit__mpb_single/' -e 's/"_mpb"$$/"_mpb_single"/' $< > $@
 
 install-data-hook:
 	mv $(DESTDIR)$(pkgpythondir)/mpb/mpb.py $(DESTDIR)$(pkgpythondir)/mpb/__init__.py
@@ -418,7 +449,8 @@ HL_IFACE =                  \
     $(srcdir)/timing_measurements.py       \
     $(srcdir)/visualization.py  \
     $(srcdir)/materials.py  \
-    $(srcdir)/verbosity_mgr.py
+    $(srcdir)/verbosity_mgr.py \
+    $(srcdir)/_precision.py
 
 pkgpython_PYTHON = __init__.py $(HL_IFACE)
 
@@ -436,14 +468,20 @@ adjoint_PYTHON  = $(srcdir)/adjoint/__init__.py              \
 
 PY_PKG_FILES = $(INIT_PY) $(HL_IFACE)
 
-meep: _meep.la $(MPB_LA) __init__.py $(HL_IFACE) $(adjoint_PYTHON)
+meep: _meep.la $(MEEP_SINGLE_LA) $(MPB_LA) $(MPB_SINGLE_LA) __init__.py $(HL_IFACE) $(adjoint_PYTHON)
 	mkdir -p meep/adjoint
 	cp $(PY_PKG_FILES) meep
 	cp .libs/_meep$(PYMODULE_BUILT_EXT) meep/_meep$(PYMODULE_EXT)
+if BOTH_PRECISIONS
+	cp .libs/_meep_single$(PYMODULE_BUILT_EXT) meep/_meep_single$(PYMODULE_EXT)
+endif
 	cp $(adjoint_PYTHON) meep/adjoint
 if WITH_MPB
 	mkdir -p meep/mpb
 	cp .libs/_mpb$(PYMODULE_BUILT_EXT) meep/mpb/_mpb$(PYMODULE_EXT)
+if BOTH_PRECISIONS
+	cp .libs/_mpb_single$(PYMODULE_BUILT_EXT) meep/mpb/_mpb_single$(PYMODULE_EXT)
+endif
 	cp $(MPB_PY_PATH) meep/mpb/__init__.py
 	cp $(srcdir)/solver.py $(srcdir)/mpb_data.py meep/mpb
 endif

@@ -2,14 +2,17 @@
 # them with nvcc into meep-cuda.so, and by that of ../hip, which compiles them with hipcc into
 # meep-hip.so.
 
-# The device code, the same device code again for the single-precision backend ("cuda-single" or
-# "hip-single": the cuda_single_X.cu files include cuda_X.cu, see cuda_kernels.hpp; they are empty
-# in a single-precision build), and cuda_transport.cpp, plain C++ built with the (MPI) C++ compiler.
+# The device code, and cuda_transport.cpp, plain C++ built with the (MPI) C++ compiler.
 GPU_SRCS = cuda_backend.cu cuda_chunk.cu cuda_sources.cu cuda_boundaries.cu cuda_dft.cu \
-	cuda_kernels.cu cuda_pols.cu cuda_single_backend.cu cuda_single_chunk.cu \
-	cuda_single_sources.cu cuda_single_boundaries.cu cuda_single_dft.cu cuda_single_kernels.cu \
-	cuda_single_pols.cu cuda_transport.cpp
+	cuda_kernels.cu cuda_pols.cu cuda_transport.cpp
 GPU_HDRS = cuda_backend.hpp cuda_kernels.hpp cuda_transport.hpp cuda_hip.hpp
+
+# configure --with-precision=both: the objects of the library in single precision
+# (meep-cuda_single.so or meep-hip_single.so), the same sources compiled with MEEP_SINGLE=1 by the
+# single-%.lo rules of the Makefile.am files
+GPU_SINGLE_OBJS = single-cuda_backend.lo single-cuda_chunk.lo single-cuda_sources.lo \
+	single-cuda_boundaries.lo single-cuda_dft.lo single-cuda_kernels.lo single-cuda_pols.lo \
+	single-cuda_transport.lo
 
 # nvcc (and hipcc for NVIDIA GPUs).  NVCC_FMAD=false: no contraction into fused multiply-adds, so
 # that the kernels round like the host code they mirror and GPU steps equal CPU steps bitwise.
@@ -29,12 +32,3 @@ GPU_DEPS = $(top_srcdir)/src/cuda/cuda_backend.hpp $(top_srcdir)/src/cuda/cuda_k
 	$(top_srcdir)/src/meep.hpp $(top_srcdir)/src/meep/vec.hpp $(top_srcdir)/src/meep/mympi.hpp \
 	$(top_srcdir)/src/meep/backend.hpp $(top_srcdir)/src/meep_internals.hpp \
 	$(top_builddir)/config.h $(top_builddir)/src/meep/meep-config.h
-
-# each cuda_single_X object includes cuda_X.cu
-cuda_single_backend.lo: cuda_backend.cu
-cuda_single_chunk.lo: cuda_chunk.cu
-cuda_single_sources.lo: cuda_sources.cu
-cuda_single_boundaries.lo: cuda_boundaries.cu
-cuda_single_dft.lo: cuda_dft.cu
-cuda_single_kernels.lo: cuda_kernels.cu
-cuda_single_pols.lo: cuda_pols.cu

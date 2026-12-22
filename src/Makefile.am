@@ -32,6 +32,16 @@ libmeep_la_LIBADD = support/libsupport.la
 
 libmeep_la_LDFLAGS = -no-undefined -version-info @SHARED_VERSION_INFO@
 
+if BOTH_PRECISIONS
+# configure --with-precision=both: libmeep_single, the same library in single precision, which the
+# Python modules _meep_single and _mpb_single link (see python/_precision.py)
+lib_LTLIBRARIES += libmeep_single.la
+libmeep_single_la_SOURCES = $(libmeep_la_SOURCES)
+libmeep_single_la_CPPFLAGS = $(AM_CPPFLAGS) -DMEEP_SINGLE=1 -DMEEP_LIBRARY_SUFFIX='"_single"'
+libmeep_single_la_LIBADD = $(libmeep_la_LIBADD)
+libmeep_single_la_LDFLAGS = $(libmeep_la_LDFLAGS)
+endif
+
 PRELUDE = "/* This file was automatically generated --- DO NOT EDIT */"
 
 noinst_PROGRAMS = sphere_quad

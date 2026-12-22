@@ -21,17 +21,30 @@ AC_SUBST(SHARED_VERSION_INFO)
 AC_ENABLE_SHARED
 
 ##############################################################################
-# build in single precision
+# the floating-point precision of the fields
 
+AC_ARG_WITH(precision,
+            [AS_HELP_STRING([--with-precision=P],[the precision of the fields: double (the default), single, or both, one of which the environment variable MEEP_PRECISION selects when Python imports meep])],
+            with_precision=$withval, with_precision=default)
 AC_ARG_ENABLE(single,
-              [AS_HELP_STRING([--enable-single],[compile in single precision])],
+              [AS_HELP_STRING([--enable-single],[the same as --with-precision=single])],
 	            enable_single=$enableval, enable_single=no)
-if test "x$enable_single" = "xyes"; then
-    MEEP_SINGLE=1
-else
-    MEEP_SINGLE=0
+if test "x$enable_single" = xyes; then
+    case "x$with_precision" in
+        xdefault | xsingle) with_precision=single ;;
+        *) AC_MSG_ERROR([--enable-single contradicts --with-precision=$with_precision]) ;;
+    esac
 fi
+case "x$with_precision" in
+    xdefault | xdouble) with_precision=double; MEEP_SINGLE=0 ;;
+    xsingle) MEEP_SINGLE=1 ;;
+    xboth) MEEP_SINGLE=0 ;;
+    *) AC_MSG_ERROR([--with-precision=$with_precision: use double, single or both]) ;;
+esac
 AC_SUBST(MEEP_SINGLE)
+# --with-precision=both: also libmeep_single, libpympb_single, the Python modules _meep_single and
+# _mpb_single, and the GPU backend libraries meep-cuda_single and meep-hip_single
+AM_CONDITIONAL(BOTH_PRECISIONS, test "x$with_precision" = xboth)
 
 ##############################################################################
 # build with SWIG threads for Python
@@ -296,9 +309,10 @@ AM_CONDITIONAL(WITH_CUDA, test "x$with_cuda" != xno)
 AM_CONDITIONAL(WITH_HIP, test "x$with_hip" != xno)
 AM_CONDITIONAL(HIP_AMD, test "x$HIP_PLATFORM" = xamd)
 
-# libmeep loads the backend libraries with dlopen, only those built with it (MEEP_BUILD_ID)
+# libmeep loads the backend libraries with dlopen, only those built with it (MEEP_BUILD_ID and
+# the precision, see src/meep/backend.hpp)
 AC_SEARCH_LIBS(dlopen, dl)
-AC_DEFINE_UNQUOTED(MEEP_BUILD_ID, ["$PACKAGE_VERSION $MEEP_SINGLE $with_mpi"],
+AC_DEFINE_UNQUOTED(MEEP_BUILD_ID, ["$PACKAGE_VERSION $with_mpi"],
                    [The libmeep build that a GPU backend library must come from])
 
 ##############################################################################

@@ -23,7 +23,7 @@
 #include "cuda_kernels.hpp"
 
 namespace meep {
-namespace MEEP_CUDA_NAMESPACE {
+namespace cuda {
 
 static unsigned blocks_for(size_t n) { return unsigned((n + BLOCK - 1) / BLOCK); }
 
@@ -1270,29 +1270,6 @@ void dft_transpose(const realnum *src, realnum *dst, size_t N, int Nomega, bool 
                                                                   to_freq_major);
 }
 
-#ifdef MEEP_CUDA_SINGLE
-template <typename S, typename D>
-__global__ void __launch_bounds__(BLOCK) convert_kernel(const S *src, D *dst, size_t n) {
-  for (size_t j = size_t(blockIdx.x) * blockDim.x + threadIdx.x; j < n;
-       j += size_t(gridDim.x) * blockDim.x)
-    dst[j] = D(src[j]);
-}
-
-template <typename S, typename D>
-static void convert(const S *src, D *dst, size_t n, cudaStream_t stream) {
-  if (!n) return;
-  const unsigned nb = blocks_for(n) < 65536 ? blocks_for(n) : 65536;
-  convert_kernel<<<nb, BLOCK, 0, stream>>>(src, dst, n);
-}
-
-void launch_convert(const realnum *src, real *dst, size_t n, cudaStream_t stream) {
-  convert(src, dst, n, stream);
-}
-void launch_convert(const real *src, realnum *dst, size_t n, cudaStream_t stream) {
-  convert(src, dst, n, stream);
-}
-#endif
-
 /***************************************************************************************/
 /* probes and the finite check */
 
@@ -1347,5 +1324,5 @@ void launch_finite_check(const item_batch &b, int *flag, cudaStream_t stream) {
   LAUNCH_ITEMS(finite_kernel, b, stream, zero_desc, flag);
 }
 
-} // namespace MEEP_CUDA_NAMESPACE
+} // namespace cuda
 } // namespace meep

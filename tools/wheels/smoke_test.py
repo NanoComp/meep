@@ -6,6 +6,7 @@ machinery works, the part most likely to go missing at configure time.
 """
 
 import ctypes
+import os
 import shutil
 import subprocess
 import sys
@@ -141,9 +142,9 @@ if sys.platform.startswith("linux"):
     import platform
 
     print(f"backends here: {mp.registered_backends()}")
-    gpu = ["cuda", "cuda-single"]
+    gpu = ["cuda"]
     if platform.machine() == "x86_64":
-        gpu += ["hip", "hip-single"]
+        gpu += ["hip"]
     for name in gpu:
         try:  # a ValueError (unknown backend) means that the library is missing
             mp.Simulation(
@@ -152,3 +153,12 @@ if sys.platform.startswith("linux"):
             print(f"{name}: found its GPU")
         except RuntimeError as e:
             print(f"{name}: {e}")
+
+# The wheels have Meep in both precisions (configure --with-precision=both): run this test again
+# with the single-precision modules, in a process of its own since meep reads MEEP_PRECISION when
+# it is imported.
+if not mp.is_single_precision():
+    print("again in single precision (MEEP_PRECISION=single):", flush=True)
+    env = dict(os.environ, MEEP_PRECISION="single")
+    single = subprocess.run([sys.executable, __file__], env=env)
+    assert single.returncode == 0, "the smoke test failed in single precision"

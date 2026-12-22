@@ -219,8 +219,9 @@ class build_ext(_build_ext):
         which meep/__init__.py points at the package (install_prelude).
         """
         libraries = [
-            builddir / "src" / subdir / ".libs" / f"meep-{subdir}.so"
+            builddir / "src" / subdir / ".libs" / f"meep-{subdir}{suffix}.so"
             for subdir in ("cuda", "hip")
+            for suffix in ("", "_single")
         ]
         for library in libraries:
             if library.is_file():
@@ -322,6 +323,8 @@ class build_ext(_build_ext):
             "--enable-shared",
             "--disable-static",
             "--without-scheme",  # no Guile inside a wheel
+            # both precisions, chosen with MEEP_PRECISION when meep is imported
+            "--with-precision=both",
             # libmpi is never vendored: it must be the one the launcher uses.
             "--with-mpi",
             f"--prefix={builddir / 'install'}",

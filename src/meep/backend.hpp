@@ -154,6 +154,14 @@ protected:
 
 typedef fields_backend *(*backend_factory)(const fields &f);
 
+/* What a GPU backend library must have been built with to be loaded by libmeep (backend.cpp):
+   the same Meep version and MPI (MEEP_BUILD_ID, config.h) and the same precision. */
+#if MEEP_SINGLE
+#define MEEP_BACKEND_BUILD_ID MEEP_BUILD_ID " single"
+#else
+#define MEEP_BACKEND_BUILD_ID MEEP_BUILD_ID " double"
+#endif
+
 /* Make a backend available to fields::use_backend under `name` (for example from a static
    initializer of the library that implements it).  Registering an existing name replaces it. */
 void register_backend(const char *name, backend_factory make);
