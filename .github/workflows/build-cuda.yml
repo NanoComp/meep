@@ -5,8 +5,8 @@ name: build with CUDA or HIP
 #
 # The test suite runs with the CUDA backend on a GPU-hosted runner (job "test-gpu") only for pull
 # requests that change files in src/cuda/, or when the workflow is triggered manually
-# (workflow_dispatch).  The runner's label is the repository variable GPU_RUNNER (default
-# "gpu-runner"), and the CUDA architectures to build for are GPU_CUDA_ARCHITECTURES (default
+# (workflow_dispatch).  The runner's label is the repository variable GPU_RUNNER: until it is set,
+# the job is skipped.  The CUDA architectures to build for are GPU_CUDA_ARCHITECTURES (default
 # "75,80,86,89,90").
 
 on:
@@ -126,8 +126,10 @@ jobs:
   test-gpu:
     name: "CUDA 12, serial, test suite on a GPU"
     needs: gpu-changes
-    if: needs.gpu-changes.outputs.run-gpu-tests == 'true'
-    runs-on: ${{ vars.GPU_RUNNER || 'gpu-runner' }}
+    # skipped until the repository variable GPU_RUNNER names a GPU-hosted runner's label, so that
+    # the job does not wait in the queue for a runner that does not exist
+    if: needs.gpu-changes.outputs.run-gpu-tests == 'true' && vars.GPU_RUNNER != ''
+    runs-on: ${{ vars.GPU_RUNNER }}
     timeout-minutes: 60
     env:
       CPPFLAGS: -I/usr/include/hdf5/serial
