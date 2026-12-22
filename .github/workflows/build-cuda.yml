@@ -143,8 +143,10 @@ jobs:
     - name: Install dependencies
       run: |
         sudo apt-get -y update
-        sudo apt-get -y install autoconf automake libfftw3-dev liblapack-dev libhdf5-serial-dev \
-          guile-3.0-dev libpng-dev libtool swig wget
+        # (the GPU runner's image lacks some packages that standard GitHub-hosted runners have, such
+        # as gfortran, which harminv's configure needs to link with BLAS and LAPACK)
+        sudo apt-get -y install autoconf automake build-essential gfortran libfftw3-dev liblapack-dev \
+          libhdf5-serial-dev guile-3.0-dev libpng-dev libtool swig wget
 
     - name: Install the CUDA toolkit (NVIDIA's apt repository)
       run: |
