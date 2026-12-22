@@ -17,13 +17,16 @@
 
 /* Contract tests for the optional backend interface (src/meep/backend.hpp), run with the
    reference "mock" backends, which keep their data away from the host between calls, and with
-   the "cuda" backend when it is built. Every result must be bitwise identical to running
-   without a backend. */
+   the GPU backends of this build that find their GPU. Every result must be bitwise identical to
+   running without a backend. */
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include <algorithm>
+#include <stdexcept>
+#include <string>
 #include <vector>
 
 #include <meep.hpp>
@@ -91,7 +94,7 @@ static bool same_results(const run_result &a, const run_result &b) {
   return same(a.final_field, b.final_field);
 }
 
-// the backends under test: the mocks, and the GPU backend if this build has it
+// the backends under test: the mocks, and the GPU backends of this build that find a GPU
 static vector<const char *> backends_under_test() {
   vector<const char *> b = {"mock", "mock-probes"};
   for (const std::string &name : registered_backends())

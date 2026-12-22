@@ -49,6 +49,9 @@
 #include "meep/vec.hpp"
 #include "meep.hpp"
 #include "meep/mympi.hpp"
+namespace meep {
+std::vector<std::string> registered_backends(); // src/meep/backend.hpp
+}
 #include "ctl-math.h"
 #include "ctlgeom.h"
 #include "meepgeom.hpp"
@@ -684,6 +687,7 @@ void _get_eigenmode(meep::fields *f, double frequency, meep::direction d, const 
 %feature("nothreadallow") _get_array_metadata;
 %feature("nothreadallow") _get_gradient;
 %feature("nothreadallow") _get_dft_array;
+%feature("nothreadallow") py_registered_backends;
 
 %numpy_typemaps(std::complex<double>, NPY_CDOUBLE, int);
 %numpy_typemaps(std::complex<double>, NPY_CDOUBLE, size_t);
@@ -1904,6 +1908,9 @@ PyObject *_get_array_metadata(meep::fields *f, const meep::volume &where);
 
 %newobject create_structure;
 %newobject _set_materials;
+// (the C++ name differs from meep::registered_backends, which `using namespace meep` makes visible)
+%rename(registered_backends) py_registered_backends;
+
 %inline %{
 
 size_t get_realnum_size() {
@@ -1912,6 +1919,18 @@ size_t get_realnum_size() {
 
 bool is_single_precision() {
   return sizeof(meep::realnum) == sizeof(float);
+}
+
+// The names of the backends that can be used in this process; a GPU backend only if its library
+// loads and finds a GPU (src/backend.cpp).  Unlike trying a backend, this never stops an MPI run.
+PyObject *py_registered_backends() {
+  PyObject *names = PyList_New(0);
+  for (const std::string &name : meep::registered_backends()) {
+    PyObject *s = PyUnicode_FromString(name.c_str());
+    PyList_Append(names, s);
+    Py_DECREF(s);
+  }
+  return names;
 }
 
 meep::structure *create_structure(vector3 cell_size,

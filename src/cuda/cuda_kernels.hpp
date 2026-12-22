@@ -41,7 +41,7 @@
    in namespace meep::cuda_single, and the backend is "cuda-single".  The host arrays (realnum)
    and the device DFT accumulators keep the precision of the build.  (In a HIP build, the
    backends are "hip" and "hip-single".) */
-#ifdef HAVE_HIP
+#ifdef MEEP_GPU_HIP
 #define MEEP_GPU_NAME "hip"
 #else
 #define MEEP_GPU_NAME "cuda"

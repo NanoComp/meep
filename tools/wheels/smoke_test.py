@@ -134,3 +134,21 @@ assert (
 print("2 ranks in one communicator")
 
 print("smoke test passed")
+
+# The GPU backend libraries of the Linux wheels (src/backend.cpp) load when a simulation asks for
+# their backends; on a machine without that kind of GPU, the simulation fails with an error.
+if sys.platform.startswith("linux"):
+    import platform
+
+    print(f"backends here: {mp.registered_backends()}")
+    gpu = ["cuda", "cuda-single"]
+    if platform.machine() == "x86_64":
+        gpu += ["hip", "hip-single"]
+    for name in gpu:
+        try:  # a ValueError (unknown backend) means that the library is missing
+            mp.Simulation(
+                cell_size=mp.Vector3(1, 1), resolution=10, backend=name
+            ).init_sim()
+            print(f"{name}: found its GPU")
+        except RuntimeError as e:
+            print(f"{name}: {e}")

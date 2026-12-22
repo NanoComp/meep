@@ -76,7 +76,8 @@ manylinux-aarch64-image = "manylinux_2_28"
 before-all = "bash {project}/tools/wheels/build_deps.sh"
 # No --strip: setup.py strips our binaries before patchelf touches them, and
 # stripping after patchelf can leave a library the loader refuses to map.
-repair-wheel-command = "LD_LIBRARY_PATH=/usr/local/lib:/usr/local/lib64:/tmp/meep-wheel-libs auditwheel repair --exclude libmpi.so.12 -w {dest_dir} {wheel}"
+# The HIP backend uses the ROCm runtime of the system (libamdhip64), which is not vendored either.
+repair-wheel-command = "LD_LIBRARY_PATH=/usr/local/lib:/usr/local/lib64:/tmp/meep-wheel-libs auditwheel repair --exclude libmpi.so.12 --exclude 'libamdhip64.so.*' -w {dest_dir} {wheel}"
 
 [tool.cibuildwheel.linux.environment]
 MEEP_DEPS_PREFIX = "/usr/local"
@@ -118,3 +119,16 @@ PKG_CONFIG_PATH = "$HOME/meep-deps/lib/pkgconfig:/opt/homebrew/lib/pkgconfig:/us
 select = "*-macosx_arm64"
 inherit.environment = "append"
 environment.MACOSX_DEPLOYMENT_TARGET = "15.0"
+
+# The GPU backend libraries (src/backend.cpp), with the compilers that build_deps.sh installs: the
+# CUDA backend for every NVIDIA GPU generation, and on x86_64 the HIP backend for the AMD GPUs of
+# ROCm 7.2.
+[[tool.cibuildwheel.overrides]]
+select = "*-manylinux_x86_64"
+inherit.environment = "append"
+environment.MEEP_CONFIGURE_ARGS = "--with-cuda=/usr/local/cuda --with-hip=/opt/rocm --with-hip-architectures=gfx908,gfx90a,gfx942,gfx950,gfx1030,gfx1100,gfx1101,gfx1200,gfx1201"
+
+[[tool.cibuildwheel.overrides]]
+select = "*-manylinux_aarch64"
+inherit.environment = "append"
+environment.MEEP_CONFIGURE_ARGS = "--with-cuda=/usr/local/cuda"

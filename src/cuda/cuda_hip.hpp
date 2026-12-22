@@ -16,9 +16,9 @@
 */
 
 /* The GPU runtime of the backend.  The backend is written against the CUDA runtime API and
-   NCCL.  A HIP build (configure --with-hip, HAVE_HIP) compiles the same sources with hipcc for
-   AMD GPUs: the names below map the CUDA runtime API onto HIP's, and RCCL replaces NCCL with the
-   same API.  A CUDA name that the backend starts to use must be added here.  (HIP can also
+   NCCL.  The HIP build (configure --with-hip, ../hip, MEEP_GPU_HIP) compiles the same sources with
+   hipcc for AMD GPUs: the names below map the CUDA runtime API onto HIP's, and RCCL replaces NCCL
+   with the same API.  A CUDA name that the backend starts to use must be added here.  (HIP can also
    target NVIDIA GPUs, through CUDA, which tests the HIP build on them.) */
 
 #ifndef MEEP_CUDA_HIP_H
@@ -26,7 +26,7 @@
 
 #include "config.h"
 
-#ifdef HAVE_HIP
+#ifdef MEEP_GPU_HIP
 
 #ifdef __HIPCC__
 #include <hip/hip_runtime.h>

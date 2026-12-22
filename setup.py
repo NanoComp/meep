@@ -205,12 +205,31 @@ class build_ext(_build_ext):
             shutil.rmtree(target)
         # copy2 keeps the executable bit on the .so files.
         shutil.copytree(package_dir, target, copy_function=shutil.copy2)
+        gpu = self.copy_backend_libraries(package_dir.parent.parent, target)
         strip_binaries(list(target.rglob("*.so")))
         self.stage_shared_libraries(package_dir.parent.parent)
-        self.install_mpi_preload(target)
+        self.install_prelude(target, gpu)
 
-    def install_mpi_preload(self, target: Path) -> None:
-        """Make `import meep` load libmpi before _meep.so asks for it.
+    @staticmethod
+    def copy_backend_libraries(builddir: Path, target: Path) -> bool:
+        """Put the GPU backend libraries (configure --with-cuda, --with-hip) in the package.
+
+        libmeep loads them the first time a simulation asks for one of their
+        backends, from the directories in MEEP_BACKEND_PATH (src/backend.cpp),
+        which meep/__init__.py points at the package (install_prelude).
+        """
+        libraries = [
+            builddir / "src" / subdir / ".libs" / f"meep-{subdir}.so"
+            for subdir in ("cuda", "hip")
+        ]
+        for library in libraries:
+            if library.is_file():
+                shutil.copy2(library, target / library.name)
+        return any(library.is_file() for library in libraries)
+
+    def install_prelude(self, target: Path, gpu: bool) -> None:
+        """Make `import meep` load libmpi before _meep.so asks for it, and set
+        MEEP_BACKEND_PATH to the package if it has GPU backend libraries.
 
         _meep.so links libmpi (libmpi.so.12, @rpath/libmpi.12.dylib), which the
         repair step deliberately leaves unvendored, so nothing resolves it on
@@ -225,6 +244,13 @@ class build_ext(_build_ext):
         """
         init = target / "__init__.py"
         prelude = "from mpi4py import MPI as _MPI  # noqa: F401  (loads libmpi)\n"
+        if gpu:  # where libmeep finds the GPU backend libraries: this package
+            prelude += (
+                "import os as _os\n"
+                "_os.environ['MEEP_BACKEND_PATH'] = _os.pathsep.join(\n"
+                "    [_os.path.dirname(__file__), _os.environ.get('MEEP_BACKEND_PATH', '')]\n"
+                ")\n"
+            )
         init.write_text(prelude + init.read_text(encoding="utf-8"), encoding="utf-8")
 
     def build_meep(self) -> Path:

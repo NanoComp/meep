@@ -30,12 +30,9 @@ except ImportError:
 
 
 def _available(backend):
-    try:
-        sim = mp.Simulation(cell_size=mp.Vector3(1, 1), resolution=4, backend=backend)
-        sim.init_sim()
-        return sim.fields.backend_name() == backend
-    except Exception:  # not registered (ValueError), or no usable GPU
-        return False
+    # registered_backends lists a GPU backend only if it finds a GPU; trying the backend instead
+    # would stop an MPI run when it fails
+    return backend in mp.registered_backends()
 
 
 BACKEND = "hip" if _available("hip") else "cuda"

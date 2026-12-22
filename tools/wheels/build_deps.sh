@@ -17,6 +17,7 @@
 # Environment variables:
 #   MEEP_DEPS_PREFIX        install prefix (default /usr/local)
 #   MEEP_SKIP_SYSTEM_DEPS   do not touch the system package manager
+#   MEEP_SKIP_GPU           do not install the GPU compilers
 #   WORKDIR                 where tarballs are unpacked
 
 set -euo pipefail
@@ -28,6 +29,8 @@ MPB_VERSION="${MPB_VERSION:-1.12.0}"
 MPICH_VERSION="${MPICH_VERSION:-5.0.1.post1}"
 HDF5_VERSION="${HDF5_VERSION:-1.14.6}"
 PATCHELF_VERSION="${PATCHELF_VERSION:-0.19.1.0}"
+CUDA_VERSION="${CUDA_VERSION:-12.9}"         # nvcc for the CUDA backend (--with-cuda)
+ROCM_VERSION="${ROCM_VERSION:-7.2.4}"        # hipcc for the HIP backend (--with-hip), x86_64 only
 
 WORKDIR="${WORKDIR:-$(mktemp -d)}"
 NPROC="$( (nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 2) )"
@@ -79,6 +82,46 @@ install_system_deps_linux() {
   else
     echo "no supported package manager found; set MEEP_SKIP_SYSTEM_DEPS=1 and install by hand" >&2
     exit 1
+  fi
+}
+
+# The compilers of the GPU backend libraries, which pyproject.toml builds into the Linux wheels:
+# nvcc and the static CUDA runtime, so that the CUDA backend needs only the NVIDIA driver to run,
+# and on x86_64 HIP from ROCm, whose runtime (libamdhip64) the wheel leaves to the system ROCm
+# installation (repair-wheel-command excludes it).
+install_gpu_compilers_linux() {
+  if [ -n "${MEEP_SKIP_SYSTEM_DEPS:-}" ] || [ -n "${MEEP_SKIP_GPU:-}" ] || ! command -v dnf >/dev/null; then
+    log "skipping the GPU compilers"
+    return
+  fi
+  local arch
+  arch=$(uname -m)
+  log "installing nvcc and the CUDA runtime ${CUDA_VERSION}"
+  curl -fsSL -o /etc/yum.repos.d/cuda-rhel8.repo \
+    "https://developer.download.nvidia.com/compute/cuda/repos/rhel8/${arch/aarch64/sbsa}/cuda-rhel8.repo"
+  dnf -y install "cuda-nvcc-${CUDA_VERSION/./-}" "cuda-cudart-devel-${CUDA_VERSION/./-}"
+  [ -e /usr/local/cuda ] || ln -s "cuda-${CUDA_VERSION}" /usr/local/cuda
+  if [ "${arch}" = x86_64 ]; then
+    log "installing HIP from ROCm ${ROCM_VERSION}"
+    cat > /etc/yum.repos.d/rocm.repo <<EOF
+[rocm]
+name=ROCm ${ROCM_VERSION}
+baseurl=https://repo.radeon.com/rocm/el8/${ROCM_VERSION}/main
+enabled=1
+priority=50
+gpgcheck=1
+gpgkey=https://repo.radeon.com/rocm/rocm.gpg.key
+[amdgraphics]
+name=AMD Graphics ${ROCM_VERSION}
+baseurl=https://repo.radeon.com/graphics/${ROCM_VERSION}/el/8/main/x86_64/
+enabled=1
+priority=50
+gpgcheck=1
+gpgkey=https://repo.radeon.com/rocm/rocm.gpg.key
+skip_if_unavailable=1
+EOF
+    dnf -y install hipcc hip-devel hip-runtime-amd rocm-device-libs
+    [ -e /opt/rocm ] || ln -s "rocm-${ROCM_VERSION}" /opt/rocm
   fi
 }
 
@@ -196,7 +239,7 @@ install_mpich() {
 
 main() {
   case "$(uname -s)" in
-    Linux)  install_system_deps_linux ;;
+    Linux)  install_system_deps_linux; install_gpu_compilers_linux ;;
     Darwin) install_system_deps_macos ;;
     *) echo "unsupported platform: $(uname -s)" >&2; exit 1 ;;
   esac

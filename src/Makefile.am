@@ -2,7 +2,8 @@ lib_LTLIBRARIES = libmeep.la
 include_HEADERS = meep.hpp
 pkginclude_HEADERS = meep/mympi.hpp meep/vec.hpp meep/meep-config.h meepgeom.hpp material_data.hpp adjust_verbosity.hpp
 
-AM_CPPFLAGS = -I$(top_srcdir)/src
+# MEEP_BACKEND_LIBDIR: where backend.cpp looks for the GPU backend libraries (cuda/, hip/)
+AM_CPPFLAGS = -I$(top_srcdir)/src -DMEEP_BACKEND_LIBDIR='"$(pkglibdir)"'
 
 BUILT_SOURCES = sphere-quad.h step_generic_stride1.cpp meep/meep-config.h
 
@@ -19,12 +20,15 @@ sources.cpp step.cpp step_db.cpp stress.cpp structure.cpp structure_dump.cpp		\
 susceptibility.cpp time.cpp update_eh.cpp mpb.cpp update_pols.cpp 	\
 vec.cpp step_generic.cpp meepgeom.cpp GDSIIgeom.cpp $(HDRS) $(BUILT_SOURCES)
 
-SUBDIRS = support
-libmeep_la_LIBADD = support/libsupport.la
+# the GPU backend libraries link with libmeep, so they come after it (".")
+SUBDIRS = support .
 if WITH_CUDA
 SUBDIRS += cuda
-libmeep_la_LIBADD += cuda/libmeepcuda.la
 endif
+if WITH_HIP
+SUBDIRS += hip
+endif
+libmeep_la_LIBADD = support/libsupport.la
 
 libmeep_la_LDFLAGS = -no-undefined -version-info @SHARED_VERSION_INFO@
 

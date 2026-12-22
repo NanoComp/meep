@@ -237,7 +237,10 @@ else
 endif
 
 TEST_EXTENSIONS = .py
-TESTS_ENVIRONMENT = export PYTHONPATH="`$(PYPATH_CONV) $(abs_top_builddir)/python`$(PYPATH_SEP)$$PYTHONPATH";
+TESTS_ENVIRONMENT = export PYTHONPATH="`$(PYPATH_CONV) $(abs_top_builddir)/python`$(PYPATH_SEP)$$PYTHONPATH"; \
+	export MEEP_BACKEND_PATH="$(GPU_BACKEND_PATH)$${MEEP_BACKEND_PATH:+:$$MEEP_BACKEND_PATH}";
+# the GPU backend libraries of this build (see src/backend.cpp)
+GPU_BACKEND_PATH = $(abs_top_builddir)/src/cuda/.libs:$(abs_top_builddir)/src/hip/.libs
 
 ######################################################################
 # instructions for building the _meep binary library that implements
