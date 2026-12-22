@@ -2174,6 +2174,75 @@ class TestModeSolver(ApproxComparisonTestCase):
             self.assertAlmostEqual(symeigs_zodd[i].real, -1, places=3)
             self.assertAlmostEqual(symeigs_zodd[i].imag, 0, places=3)
 
+    def test_independent_of_other_solvers_and_simulations(self):
+        """A ModeSolver is unaffected by other solvers or simulations (#3147)."""
+        rods = [mp.Cylinder(0.2, material=mp.Medium(epsilon=12))]
+
+        def make_solver(size=mp.Vector3(1, 1), **basis):
+            return mpb.ModeSolver(
+                num_bands=2,
+                k_points=[mp.Vector3(0.5)],
+                geometry=rods,
+                geometry_lattice=mp.Lattice(size=size, **basis),
+                resolution=16,
+                deterministic=True,
+            )
+
+        def solve(ms):
+            ms.run_tm()
+            return ms.all_freqs[0]
+
+        def postprocess(ms):
+            pt = mp.Vector3(0.15, 0.1)
+            result = [ms.get_epsilon_point(pt)]
+            ms.get_dfield(1)
+            result += ms.get_field_point(pt)
+            ms.get_dfield(1, bloch_phase=False)
+            identity = mp.Matrix(diag=mp.Vector3(1, 1, 1))
+            result.append(ms.transformed_overlap(identity, pt))
+            ms.compute_field_energy()
+            result.append(ms.compute_energy_in_objects(rods))
+            result.append(ms.compute_energy_integral(lambda u, eps, r: u * r.dot(r)))
+            return np.array(result)
+
+        def run_simulation():
+            sim = mp.Simulation(
+                cell_size=mp.Vector3(3, 2),
+                geometry_center=mp.Vector3(3, 1),
+                resolution=10,
+            )
+            sim.init_sim()
+            sim.reset_meep()
+
+        def create_triangular_solver():
+            make_solver(
+                size=mp.Vector3(2, 2),
+                basis1=mp.Vector3(math.sqrt(3) / 2, 0.5),
+                basis2=mp.Vector3(math.sqrt(3) / 2, -0.5),
+            )
+
+        ms = make_solver()
+        expected_freqs = solve(ms)
+        expected_results = postprocess(ms)
+
+        for interfere in (run_simulation, create_triangular_solver):
+            with self.subTest(interfere=interfere.__name__, when="before creation"):
+                interfere()
+                np.testing.assert_allclose(solve(make_solver()), expected_freqs)
+
+            with self.subTest(interfere=interfere.__name__, when="before run"):
+                ms = make_solver()
+                interfere()
+                np.testing.assert_allclose(solve(ms), expected_freqs)
+
+            with self.subTest(interfere=interfere.__name__, when="after run"):
+                ms = make_solver()
+                solve(ms)
+                interfere()
+                np.testing.assert_allclose(
+                    postprocess(ms), expected_results, atol=1e-10
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

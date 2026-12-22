@@ -215,12 +215,18 @@ struct mode_solver {
   cnumber compute_symmetry(int which_band, matrix3x3 W, vector3 w);
 
 private:
+  // This solver's values of the libctl globals with the same names; see set_libctl_globals().
+  lattice geometry_lattice_;
+  int dimensions_;
+  bool ensure_periodicity_;
+
   int kpoint_index;
   scalar_complex *curfield;
   char curfield_type;
 
   double compute_field_energy_internal(mpb_real comp_sum[6]);
   void clear_geometry_list();
+  void set_libctl_globals();
 };
 } // namespace py_mpb
 #endif
