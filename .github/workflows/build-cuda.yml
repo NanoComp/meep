@@ -1,7 +1,7 @@
 name: build with CUDA or HIP
 
 # Compiles the optional GPU backend (src/cuda) without running it, with CUDA (MPI and NCCL) and with
-# HIP for AMD GPUs (MPI and RCCL), on standard GitHub-hosted runners have no GPU.
+# HIP for AMD GPUs (MPI and RCCL), on standard GitHub-hosted runners, which have no GPU.
 #
 # The test suite runs with the CUDA backend on a GPU-hosted runner (job "test-gpu") only for pull
 # requests that change files in src/cuda/, or when the workflow is triggered manually
