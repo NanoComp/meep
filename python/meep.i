@@ -687,6 +687,7 @@ void _get_eigenmode(meep::fields *f, double frequency, meep::direction d, const 
 %feature("nothreadallow") _get_array_metadata;
 %feature("nothreadallow") _get_gradient;
 %feature("nothreadallow") _get_dft_array;
+%feature("nothreadallow") py_registered_backends;
 
 %numpy_typemaps(std::complex<double>, NPY_CDOUBLE, int);
 %numpy_typemaps(std::complex<double>, NPY_CDOUBLE, size_t);
