@@ -24,7 +24,7 @@ AC_ENABLE_SHARED
 # the floating-point precision of the fields
 
 AC_ARG_WITH(precision,
-            [AS_HELP_STRING([--with-precision=P],[the precision of the fields: double (the default), single, or both, one of which the environment variable MEEP_PRECISION selects when Python imports meep])],
+            [AS_HELP_STRING([--with-precision=P],[the precision of the fields: "double" (the default), "single", or "both", one of which the environment variable MEEP_PRECISION selects when Python imports meep])],
             with_precision=$withval, with_precision=default)
 AC_ARG_ENABLE(single,
               [AS_HELP_STRING([--enable-single],[the same as --with-precision=single])],
