@@ -393,9 +393,19 @@ class FourierFields(ObjectiveQuantity):
 
         if all_fouriersrcdata:
             normalization = self._adj_src_scale(include_resolution=False)
+
+        # Interpolation can send boundary sources to ranks with no DFT data.
+        # Register their time profiles there too, without adding local points.
+        if not all_fouriersrcdata and not self.yee_grid:
+            all_fouriersrcdata = [None]
+
+        time_src_bf = None
         for fourier_data in all_fouriersrcdata:
-            amp_arr = np.array(fourier_data.amp_arr).reshape(-1, self.num_freq)
-            scale = amp_arr * normalization
+            if fourier_data is None:
+                scale = np.empty((0, self.num_freq), dtype=np.complex128)
+            else:
+                amp_arr = np.array(fourier_data.amp_arr).reshape(-1, self.num_freq)
+                scale = amp_arr * normalization
 
             if self.num_freq == 1:
                 sources += [
@@ -407,11 +417,14 @@ class FourierFields(ObjectiveQuantity):
                 src = FilteredSource(
                     time_src.frequency, self._frequencies, scale, self.sim.fields.dt
                 )
+                # Reuse the same source IDs regardless of the local chunk count.
+                if time_src_bf is None:
+                    time_src_bf = src.time_src_bf
                 num_basis, num_pts = src.nodes.shape
                 for basis_i in range(num_basis):
                     sources += [
                         mp.IndexedSource(
-                            src.time_src_bf[basis_i],
+                            time_src_bf[basis_i],
                             fourier_data,
                             src.nodes[basis_i],
                             not self.yee_grid,

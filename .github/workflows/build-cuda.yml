@@ -5,9 +5,9 @@ name: build with CUDA or HIP
 #
 # The test suite runs with the CUDA backend on a GPU-hosted runner (job "test-gpu") only for pull
 # requests that change files in src/cuda/, or when the workflow is triggered manually
-# (workflow_dispatch).  The runner's label is the repository variable GPU_RUNNER: until it is set,
-# the job is skipped.  The CUDA architectures to build for are GPU_CUDA_ARCHITECTURES (default
-# "75,80,86,89,90").
+# (workflow_dispatch), on the GitHub-hosted GPU runner "meep-gpu" of the NanoComp organization.
+# The CUDA architectures to build for are the repository variable GPU_CUDA_ARCHITECTURES (default
+# "75,80,86,89,90"), which runs for pull requests from forks do not get (they use the default).
 
 on:
   pull_request:
@@ -126,10 +126,11 @@ jobs:
   test-gpu:
     name: "CUDA 12, serial, test suite on a GPU"
     needs: gpu-changes
-    # skipped until the repository variable GPU_RUNNER names a GPU-hosted runner's label, so that
-    # the job does not wait in the queue for a runner that does not exist
-    if: needs.gpu-changes.outputs.run-gpu-tests == 'true' && vars.GPU_RUNNER != ''
-    runs-on: ${{ vars.GPU_RUNNER }}
+    # The runner's name is written here, not taken from a repository variable: runs for pull
+    # requests from forks do not get the repository's variables.  Skipped in forks, which cannot
+    # use the NanoComp organization's runner (a pull request from a fork runs in NanoComp/meep).
+    if: needs.gpu-changes.outputs.run-gpu-tests == 'true' && github.repository == 'NanoComp/meep'
+    runs-on: meep-gpu
     timeout-minutes: 60
     env:
       CPPFLAGS: -I/usr/include/hdf5/serial
@@ -209,21 +210,27 @@ jobs:
          --with-cuda=/usr/local/cuda-12.8 --with-cuda-architectures="${CUDA_ARCHITECTURES}" \
          CPPFLAGS="-I${HOME}/local/include ${CPPFLAGS}" \
          LDFLAGS="-L${HOME}/local/lib -Wl,-rpath,${HOME}/local/lib ${LDFLAGS}"
-       grep -E 'define HAVE_CUDA' config.h
+       grep -E '^(NVCC_GENCODE|CUDA_CPPFLAGS|CUDA_LIBS) =' src/cuda/Makefile
 
     - name: Build
       working-directory: meep
       run: make -j "$(nproc)"
 
-    - name: Run the test suite (python/tests/test_cuda_backend.py compares GPU and CPU runs)
+    # Only the tests that compare GPU and CPU runs: the rest of the test suite runs on the CPU in
+    # build-ci.yml, and libmeep is the same with or without --with-cuda (the CUDA backend is a
+    # separate library, src/cuda/meep-cuda.so, which libmeep loads on demand).
+    - name: Run the tests that compare GPU and CPU runs
       working-directory: meep
-      run: make check
+      run: |
+        make -C tests check TESTS=backend_contract
+        make -C python -j "$(nproc)" check TESTS="tests/test_cuda_backend.py tests/test_adjoint_cuda.py"
 
+    # Several tests at once (each its own process) share the GPU
     - name: Run the Python tests with the CUDA backend
       working-directory: meep
       env:
         MEEP_BACKEND: cuda
-      run: make -C python check
+      run: make -C python -j "$(nproc)" check
 
     - name: Archive test logs
       if: failure()

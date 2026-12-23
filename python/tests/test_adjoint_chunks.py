@@ -109,6 +109,41 @@ def _gradient(num_chunks):
 
 
 class TestAdjointChunks(unittest.TestCase):
+    @unittest.skipUnless(mp.count_processors() >= 2, "requires two MPI ranks")
+    def test_fourier_source_across_chunk_boundary(self):
+        """Rank 0 must receive an Ex source even though only rank 1 owns the monitor."""
+        resolution = 8
+        sim = mp.Simulation(
+            cell_size=mp.Vector3(2, 2, 2),
+            resolution=resolution,
+            chunk_layout=mp.BinaryPartition(data=[(mp.Z, 0), 0, [(mp.X, 0), 1, 1]]),
+            sources=[
+                mp.Source(
+                    mp.GaussianSource(1, fwidth=0.5), mp.Ex, center=mp.Vector3(z=-0.5)
+                )
+            ],
+        )
+        # Interpolation from the first voxel above the split puts part of
+        # the adjoint source on the z=0 Yee plane owned by rank 0 (#2839).
+        half_pixel = 0.5 / resolution
+        volume = mp.Volume(center=mp.Vector3(z=half_pixel), size=mp.Vector3(1, 1, 0))
+        monitor = mpa.FourierFields(sim, volume, mp.Ex, yee_grid=False)
+        monitor.register_monitors([0.9, 1.1])
+        # A local source on rank 1 must not shift the boundary source IDs.
+        local_volume = mp.Volume(center=mp.Vector3(z=0.5), size=mp.Vector3(1, 1, 0))
+        local = mpa.FourierFields(sim, local_volume, mp.Ex, yee_grid=True)
+        local.register_monitors([1.0])
+        sim.run(until=12)
+        sources = local.place_adjoint_source(np.ones_like(local()))
+        sources += monitor.place_adjoint_source(np.ones_like(monitor()))
+        sim.restart_fields()
+        sim.clear_dft_monitors()
+        sim.change_sources(sources)
+        sim.run(until=sim.fields.dt)
+        # Dropping the transferred source would also avoid the MPI abort.
+        field = sim.get_field_point(mp.Ex, mp.Vector3(x=half_pixel))
+        self.assertGreater(abs(field), 0)
+
     def test_gradient_independent_of_chunk_division(self):
         # Both counts are >= the process count, so this is a genuine change of
         # chunk division in serial and under MPI alike.
