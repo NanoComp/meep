@@ -131,7 +131,7 @@ def convolve_design_weights_and_kernel(
 
     Args:
         x: 2d design weights.
-        h: filter kernel. Must be same size as `x`
+        h: first quadrant of the filter kernel. Can be larger than `x`.
         periodic_axes: list of axes (x, y = 0, 1) that are to be treated as
             periodic. Default is None (all axes are non-periodic).
 
@@ -139,13 +139,15 @@ def convolve_design_weights_and_kernel(
         The convolution of the design weights with the kernel as a 2d array.
     """
     sx, sy = x.shape
+    kx, ky = h.shape
+
+    # The padding must be at least as wide as the kernel to prevent wrap around
+    npadx, npady = max(sx, kx), max(sy, ky)
 
     if periodic_axes is None:
-        h = _quarter_to_full_kernel(h, 3 * np.array([sx, sy]))
-        x = _edge_pad(x, ((sx, sx), (sy, sy)))
+        x = _edge_pad(x, ((npadx, npadx), (npady, npady)))
+        h = _quarter_to_full_kernel(h, np.array(x.shape))
     else:
-        kx, ky = h.shape
-
         npx = int(
             np.ceil((2 * kx - 1) / sx)
         )  # 2*kx-1 is the size of a complete kernel in the x direction
@@ -164,20 +166,12 @@ def convolve_design_weights_and_kernel(
             x, (npx if 0 in periodic_axes else 1, npy if 1 in periodic_axes else 1)
         )
 
-        npadx = 0 if 0 in periodic_axes else sx
-        npady = 0 if 1 in periodic_axes else sy
+        npadx = 0 if 0 in periodic_axes else npadx
+        npady = 0 if 1 in periodic_axes else npady
         x = _edge_pad(
             x, ((npadx, npadx), (npady, npady))
         )  # pad only in nonperiodic directions
-        h = _quarter_to_full_kernel(
-            h,
-            np.array(
-                [
-                    npx * sx if 0 in periodic_axes else 3 * sx,
-                    npy * sy if 1 in periodic_axes else 3 * sy,
-                ]
-            ),
-        )
+        h = _quarter_to_full_kernel(h, np.array(x.shape))
 
     h = h / npa.sum(h)  # Normalize the kernel
 
@@ -243,8 +237,18 @@ def mesh_grid(
             "The grid size is improper. Check the size and resolution of the design region."
         )
 
-    xv = np.arange(0, Lx / 2, 1 / resolution[0]) if resolution[0] > 0 else [0]
-    yv = np.arange(0, Ly / 2, 1 / resolution[1]) if resolution[1] > 0 else [0]
+    # The kernel must cover the whole filter radius, which can be larger than half
+    # of the design region (e.g., for a narrow design region).
+    xv = (
+        np.arange(0, max(Lx / 2, radius), 1 / resolution[0])
+        if resolution[0] > 0
+        else [0]
+    )
+    yv = (
+        np.arange(0, max(Ly / 2, radius), 1 / resolution[1])
+        if resolution[1] > 0
+        else [0]
+    )
 
     # If the design weights are periodic in a direction,
     # the size of the kernel in that direction needs to be adjusted
