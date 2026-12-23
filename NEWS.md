@@ -16,6 +16,14 @@ Date TBD
 
 * Bug fix when determining the bounding `Volume` of a given list of `vertices` ([#3407]).
 
+* Bug fix when using Meep and MPB in sequence ([#3414]).
+
+* Bug fix involving `center` property of `Prism` objects with infinite height ([#3337]).
+
+* Bug fix involving `FourierFields` objective function of adjoint solver ([#3410]).
+
+* Bug fix when using HDF5 files with single MPI job and multiple processes ([#3355]).
+
 * Improvements to C++ and Python tests ([#3384], [#3385], [#3408]).
 
 * Improvements to `make` build ([#3374], [#3377], [#3387], [#3388], [#3406]).
@@ -24,7 +32,7 @@ Date TBD
 
 * Improvements to frequency-domain solver ([#3381]).
 
-* Various minor code cleanup, fixes, and additional documentation ([#3382], [#3386], [#3391], [#3393], [#3412]).
+* Various minor code cleanup, fixes, and additional documentation ([#3338], [#3382], [#3386], [#3391], [#3393], [#3411], [#3412]).
 
 ## Meep 1.36.0
 
