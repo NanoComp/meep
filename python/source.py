@@ -1111,7 +1111,11 @@ class IndexedSource(Source):
         self.needs_boundary_fix = needs_boundary_fix
 
     def add_source(self, sim):
-        sim.fields.register_src_time(self.src.swigobj)
+        # Local sources must not shift boundary source IDs on just one rank.
+        if self.needs_boundary_fix:
+            sim.fields.register_src_time(self.src.swigobj)
+        if self.srcdata is None:
+            return
         sim.fields.add_srcdata(
             self.srcdata,
             self.src.swigobj,
