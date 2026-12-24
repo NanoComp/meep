@@ -59,6 +59,8 @@ The following are the parameters:
 
 + `eig_vol` is the `volume` passed to [MPB](https://mpb.readthedocs.io) for the eigenmode calculation. In most cases this will simply be the volume over which the frequency-domain fields are tabulated (i.e. `flux.where`).
 
+    For a waveguide that is uniform along the monitor normal, use an `eig_vol` with zero thickness in that direction. This lets Meep reverse the normal Bloch phase when interpolating the counterpropagating mode between grid points. If `eig_vol` has nonzero thickness, the mode profile can also vary along the normal. Meep skips this phase correction in that case, so the computed power can depend on the monitor's position within a grid cell.
+
 + `bands` is an array of integers corresponding to the mode indices (equivalent to $n$ in the two formulas above).
 
 + `num_bands` is the length of the `bands` array.
