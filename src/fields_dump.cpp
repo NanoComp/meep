@@ -83,7 +83,8 @@ void fields::dump_fields_chunk_field(h5file *h5f, bool single_parallel_file,
   size_t dims[3] = {(size_t)my_num_chunks, NUM_FIELD_COMPONENTS, 2};
   size_t start[3] = {0, 0, 0};
   std::string num_f_name = std::string("num_") + field_name;
-  h5f->create_data(num_f_name.c_str(), 3, dims);
+  h5f->create_data(num_f_name.c_str(), 3, dims, false /* append_data */,
+                   false /* single_precision */);
   if (am_master() || !single_parallel_file) { h5f->write_chunk(3, start, dims, num_f.data()); }
 
   /* write the data */
@@ -113,11 +114,11 @@ void fields::dump(const char *filename, bool single_parallel_file) {
 
   h5file file(filename, h5file::WRITE, single_parallel_file, !single_parallel_file);
 
-  // Write out the current time 't'
+  // Write out the current time 't' (in double precision, since single is exact only up to 2^24)
   size_t dims[1] = {1};
   size_t start[1] = {0};
   size_t _t[1] = {(size_t)t};
-  file.create_data("t", 1, dims);
+  file.create_data("t", 1, dims, false /* append_data */, false /* single_precision */);
   if (am_master() || !single_parallel_file) file.write_chunk(1, start, dims, _t);
 
   dump_fields_chunk_field(&file, single_parallel_file, "f",
