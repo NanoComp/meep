@@ -345,15 +345,6 @@ class PML:
         self.mean_stretch = mean_stretch
         self.pml_profile = pml_profile
 
-        if direction == mp.ALL and side == mp.ALL:
-            self.swigobj = mp.pml(thickness, R_asymptotic, mean_stretch)
-        elif direction == mp.ALL:
-            self.swigobj = mp.pml(thickness, side, R_asymptotic, mean_stretch)
-        else:
-            self.swigobj = mp.pml(
-                thickness, direction, side, R_asymptotic, mean_stretch
-            )
-
     @property
     def R_asymptotic(self):
         return self._R_asymptotic
