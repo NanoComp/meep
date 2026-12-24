@@ -180,17 +180,19 @@ void fields::load_fields_chunk_field(h5file *h5f, bool single_parallel_file,
           size_t n = num_f[(chunk_i * NUM_FIELD_COMPONENTS + c) * 2 + d];
           realnum **f = field_ptr_getter(chunks[i], c, d);
           if (n == 0) {
-            delete[] *f;
-            *f = NULL;
+            // f may be needed by the sources (and be shared by H and B), so zero it instead of
+            // deleting it; the auxiliary arrays are allocated again when they are needed
+            if (field_name == "f") {
+              if (*f) memset(*f, 0, ntot * sizeof(realnum));
+            }
+            else {
+              delete[] *f;
+              *f = NULL;
+            }
           }
           else {
             if (n != ntot) meep::abort("grid size mismatch %zd vs %zd in fields::load", n, ntot);
-            // here we need to allocate the fields array for H in the PML region
-            // because of H = B in fields_chunk::alloc_f whereby H is lazily
-            // allocated in fields_chunk::update_eh during the first timestep
-            const direction d_c = component_direction(c);
-            if (!(*f) || (*f && is_magnetic(component(c)) && chunks[i]->s->sigsize[d_c] > 1))
-              *f = new realnum[ntot];
+            if (!*f) *f = new realnum[ntot];
             my_ntot += ntot;
           }
         }
@@ -214,19 +216,19 @@ void fields::load_fields_chunk_field(h5file *h5f, bool single_parallel_file,
                 "(%d, %zu) != (1, %zu)",
                 field_name.c_str(), rank, dims[0], ntotal);
   }
-  for (int i = 0; i < num_chunks; i++) {
+  for (int i = 0, chunk_i = 0; i < num_chunks; i++) {
     if (chunks[i]->is_mine()) {
       size_t ntot = chunks[i]->gv.ntot();
       for (int c = 0; c < NUM_FIELD_COMPONENTS; ++c) {
         for (int d = 0; d < 2; ++d) {
-          realnum **f = field_ptr_getter(chunks[i], c, d);
-          if (*f) {
-            h5f->read_chunk(1, &my_start, &ntot, *f);
+          if (num_f[(chunk_i * NUM_FIELD_COMPONENTS + c) * 2 + d]) {
+            h5f->read_chunk(1, &my_start, &ntot, *field_ptr_getter(chunks[i], c, d));
             my_start += ntot;
           }
         }
       }
     }
+    chunk_i += (chunks[i]->is_mine() || single_parallel_file);
   }
 }
 
@@ -254,6 +256,11 @@ void fields::load(const char *filename, bool single_parallel_file) {
   t = static_cast<int>(_t[0]);
   calc_sources(time());
 
+  // H initially shares its array with B and is lazily separated from it in update_eh, where
+  // they differ.  Do that now, so that H and B from the file do not overwrite each other.
+  changed_materials = true; // triggers sync_chunk_connections() in connect_chunks()
+  prepare_update_eh(H_stuff);
+
   load_fields_chunk_field(&file, single_parallel_file, "f",
                           [](fields_chunk *chunk, int c, int d) { return &(chunk->f[c][d]); });
   load_fields_chunk_field(&file, single_parallel_file, "f_u",
@@ -277,6 +284,13 @@ void fields::load(const char *filename, bool single_parallel_file) {
       load_dft_hdf5(chunks[i]->dft_chunks, dataname, &file, 0, single_parallel_file);
     }
   }
+
+  // the arrays allocated or freed above invalidate the step plan and the
+  // pointers into the field arrays that are used to communicate between chunks
+  components_allocated = true;
+  figure_out_step_plan();
+  chunk_connections_valid = false;
+
   host_write(BACKEND_ALL);
   epochs.layout++; // loading can allocate (or free) field arrays
 }

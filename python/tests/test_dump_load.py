@@ -597,6 +597,139 @@ class TestLoadDump(ApproxComparisonTestCase):
             _gv_signature(sim1.structure.gv), _gv_signature(sim2.structure.gv)
         )
 
+    # Loading fields must give the same results no matter what the simulation
+    # did before: it can be newly initialized, or already have been running,
+    # in which case H and B are stored separately in the PML and the chunks
+    # hold pointers to each other's fields.
+    def _running_sim(self, dim, sources=None, **kwargs):
+        cylindrical = dim == mp.CYLINDRICAL
+        component = mp.Er if cylindrical else mp.Ez
+        cell_size = {
+            2: mp.Vector3(4, 4),
+            3: mp.Vector3(2.4, 2.4, 2.4),
+            mp.CYLINDRICAL: mp.Vector3(3, 0, 4),
+        }[dim]
+        if sources is None:
+            sources = [
+                mp.Source(
+                    mp.GaussianSource(1, fwidth=0.5),
+                    component=component,
+                    center=mp.Vector3(0.9) if cylindrical else mp.Vector3(),
+                )
+            ]
+        return mp.Simulation(
+            resolution=12,
+            cell_size=cell_size,
+            dimensions=dim,
+            m=1 if cylindrical else 0,
+            boundary_layers=[mp.PML(0.6)],
+            geometry=[
+                mp.Block(
+                    center=mp.Vector3(0.4),
+                    size=mp.Vector3(1, 1, 1),
+                    material=mp.Medium(epsilon=3, mu=2),
+                )
+            ],
+            sources=sources,
+            **kwargs,
+        )
+
+    def _field_arrays(self, sim):
+        if sim.is_cylindrical:
+            components = [mp.Er, mp.Ep, mp.Ez, mp.Hr, mp.Hp, mp.Hz, mp.Br]
+        elif sim.cell_size.z:
+            components = [mp.Ex, mp.Ey, mp.Ez, mp.Hx, mp.Hy, mp.Bx]
+        else:
+            components = [mp.Ez, mp.Hx, mp.Hy, mp.Bx]
+        return [
+            sim.get_array(
+                component=c, center=mp.Vector3(), size=sim.cell_size, cmplx=True
+            )
+            for c in components
+        ]
+
+    def _assert_same_fields(self, expected, sim):
+        for ref, actual in zip(expected, self._field_arrays(sim)):
+            self.assertGreater(np.max(np.abs(ref)), 0)
+            self.assertClose(ref, actual, epsilon=1e-6)
+
+    def _fields_file(self, name):
+        dump_dirname = self._gv_dump_dir("test_load_fields_running")
+        return os.path.join(dump_dirname, f"{name}.h5")
+
+    def test_load_fields_into_running_simulation(self):
+        for dim in (2, 3, mp.CYLINDRICAL):
+            fname = self._fields_file(f"fields-{dim}")
+            sim1 = self._running_sim(dim)
+            sim1.run(until=5)
+            sim1.dump_fields(fname)
+            at_dump = self._field_arrays(sim1)
+            sim1.run(until=3)
+            end_time = sim1.meep_time()
+            at_end = self._field_arrays(sim1)
+
+            for label, run_time in (("new", 0), ("earlier", 1), ("later", 7)):
+                with self.subTest(dim=dim, load_into=label):
+                    sim2 = self._running_sim(dim)
+                    sim2.init_sim()
+                    if run_time:
+                        sim2.run(until=run_time)
+                    sim2.load_fields(fname)
+                    self._assert_same_fields(at_dump, sim2)
+                    sim2.run(until=3)
+                    self.assertAlmostEqual(sim2.meep_time(), end_time)
+                    self._assert_same_fields(at_end, sim2)
+
+            with self.subTest(dim=dim, load_into="itself"):
+                sim1.load_fields(fname)
+                self._assert_same_fields(at_dump, sim1)
+                sim1.run(until=3)
+                self._assert_same_fields(at_end, sim1)
+
+    # Going back to a dump made before the first time step, when the auxiliary
+    # fields had not been allocated yet.
+    def test_load_initial_fields_into_running_simulation(self):
+        fname = self._fields_file("initial")
+        sim = self._running_sim(2)
+        sim.init_sim()
+        sim.dump_fields(fname)
+        sim.run(until=5)
+        expected = self._field_arrays(sim)
+        sim.load_fields(fname)
+        self.assertEqual(sim.meep_time(), 0)
+        sim.run(until=5)
+        self._assert_same_fields(expected, sim)
+
+    # Fields that are missing from the dump are zero, whether they are the
+    # imaginary parts or the components needed by another source.
+    def test_load_fields_missing_components(self):
+        fname = self._fields_file("missing")
+        sim1 = self._running_sim(2)
+        sim1.run(until=5)
+        sim1.dump_fields(fname)
+        at_dump = self._field_arrays(sim1)
+        sim1.run(until=3)
+        at_end = self._field_arrays(sim1)
+
+        sim2 = self._running_sim(2, force_complex_fields=True)
+        sim2.run(until=1)
+        sim2.load_fields(fname)
+        self._assert_same_fields(at_dump, sim2)  # also checks the imaginary parts
+
+        hz_source = mp.Source(
+            mp.GaussianSource(1, fwidth=0.5), component=mp.Hz, center=mp.Vector3(0.5)
+        )
+        sim3 = self._running_sim(2, sources=sim1.sources + [hz_source])
+        sim3.run(until=1)
+        sim3.load_fields(fname)
+        hz = sim3.get_array(component=mp.Hz, center=mp.Vector3(), size=sim3.cell_size)
+        self.assertEqual(np.max(np.abs(hz)), 0)
+        sim3.run(until=3)
+        # the Hz source does not couple to the Ez polarization
+        self._assert_same_fields(at_end, sim3)
+        hz = sim3.get_array(component=mp.Hz, center=mp.Vector3(), size=sim3.cell_size)
+        self.assertGreater(np.max(np.abs(hz)), 0)
+
 
 if __name__ == "__main__":
     unittest.main()
