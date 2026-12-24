@@ -113,6 +113,27 @@ typedef struct {
     int num_components;
 } py_field_func_data;
 
+// Convert a Python integer to the C++ enum type E, whose valid values are the contiguous
+// range [lo, hi]. On failure, set a Python exception (TypeError if obj is not an integer,
+// ValueError if it is out of range) and return false.
+template <class E>
+static bool py_int_to_enum(PyObject *obj, E lo, E hi, const char *name, E *result) {
+  int overflow = 0;
+  const long val = PyLong_AsLongAndOverflow(obj, &overflow);
+  if (val == -1 && !overflow && PyErr_Occurred()) return false;
+  if (overflow || val < static_cast<long>(lo) || val > static_cast<long>(hi)) {
+    PyErr_Format(PyExc_ValueError, "invalid %s value %S: must be between %d and %d", name, obj,
+                 static_cast<int>(lo), static_cast<int>(hi));
+    return false;
+  }
+  *result = static_cast<E>(val);
+  return true;
+}
+
+static bool py_int_to_component(PyObject *obj, meep::component *result) {
+  return py_int_to_enum(obj, meep::Ex, meep::NO_COMPONENT, "component", result);
+}
+
 
 #include "typemap_utils.cpp"
 
@@ -1088,20 +1109,33 @@ void _get_gradient(PyObject *grad, double scalegrad,
     $1 = (std::complex<meep::realnum> *)array_data($input);
 }
 
+// Typemaps for C++ enums: SWIG's default conversion is an unchecked static_cast from int,
+// so check that the value is one of the enumerators, which must be contiguous.
+%define ENUM_TYPEMAP(NAME, TYPE, LO, HI)
+%typemap(in) TYPE {
+    if (!py_int_to_enum<TYPE>($input, LO, HI, NAME, &$1)) SWIG_fail;
+}
+%enddef
+
+ENUM_TYPEMAP("component", meep::component, meep::Ex, meep::NO_COMPONENT)
+ENUM_TYPEMAP("derived_component", meep::derived_component, meep::Sx, meep::H_EnergyDensity)
+ENUM_TYPEMAP("ndim", meep::ndim, meep::D1, meep::Dcyl)
+ENUM_TYPEMAP("field_type", meep::field_type, meep::E_stuff, meep::WH_stuff)
+ENUM_TYPEMAP("boundary_side", meep::boundary_side, meep::High, meep::Low)
+ENUM_TYPEMAP("direction", meep::direction, meep::X, meep::NO_DIRECTION)
+ENUM_TYPEMAP("boundary_condition", meep::boundary_condition, meep::Periodic, meep::None)
+ENUM_TYPEMAP("time_sink", meep::time_sink, meep::Connecting, meep::BoundarySteppingE)
+ENUM_TYPEMAP("gyrotropy_model", meep::gyrotropy_model, meep::GYROTROPIC_LORENTZIAN,
+             meep::GYROTROPIC_SATURATED)
+ENUM_TYPEMAP("boundary_region_kind", meep::boundary_region::boundary_region_kind,
+             meep::boundary_region::NOTHING_SPECIAL, meep::boundary_region::PML)
+
 %typecheck(SWIG_TYPECHECK_POINTER) meep::component {
     $1 = PyLong_Check($input) && PyLong_AsLong($input) < 100;
 }
 
-%typemap(in) meep::component {
-    $1 = static_cast<meep::component>(PyLong_AsLong($input));
-}
-
 %typecheck(SWIG_TYPECHECK_POINTER) meep::derived_component {
     $1 = PyLong_Check($input) && PyLong_AsLong($input) >= 100;
-}
-
-%typemap(in) meep::derived_component {
-    $1 = static_cast<meep::derived_component>(PyLong_AsLong($input));
 }
 
 %typecheck(SWIG_TYPECHECK_POINTER) PyObject *min_max_loc {
@@ -1170,7 +1204,7 @@ void _get_gradient(PyObject *grad, double scalegrad,
     $1 = new meep::component[$2];
 
     for (Py_ssize_t i = 0; i < $2; i++) {
-        $1[i] = (meep::component)PyLong_AsLong(PyList_GetItem($input, i));
+        if (!py_int_to_component(PyList_GetItem($input, i), &$1[i])) SWIG_fail;
     }
 }
 
@@ -1211,15 +1245,16 @@ void _get_gradient(PyObject *grad, double scalegrad,
     $1 = PyList_Size(cs);
     $2 = new meep::component[$1];
 
-    for (Py_ssize_t i = 0; i < $1; i++) {
-        $2[i] = (meep::component)PyLong_AsLong(PyList_GetItem(cs, i));
-    }
-
-    $3 = py_field_func_wrap;
-
+    // must be set before any SWIG_fail, since the freearg typemap releases func
     tmp_data.num_components = $1;
     tmp_data.func = func;
     Py_INCREF(tmp_data.func);
+
+    for (Py_ssize_t i = 0; i < $1; i++) {
+        if (!py_int_to_component(PyList_GetItem(cs, i), &$2[i])) SWIG_fail;
+    }
+
+    $3 = py_field_func_wrap;
     $4 = &tmp_data;
 }
 
@@ -1270,19 +1305,20 @@ void _get_gradient(PyObject *grad, double scalegrad,
     $2 = new meep::component[$1];
     $4 = new meep::component[$3];
 
-    for (Py_ssize_t i = 0; i < $1; i++) {
-        $2[i] = (meep::component)PyLong_AsLong(PyList_GetItem(cs1, i));
-    }
-
-    for (Py_ssize_t i = 0; i < $3; i++) {
-        $4[i] = (meep::component)PyLong_AsLong(PyList_GetItem(cs2, i));
-    }
-
-    $5 = py_field_func_wrap;
-
+    // must be set before any SWIG_fail, since the freearg typemap releases func
     data.num_components = $1 + $3;
     data.func = func;
     Py_INCREF(func);
+
+    for (Py_ssize_t i = 0; i < $1; i++) {
+        if (!py_int_to_component(PyList_GetItem(cs1, i), &$2[i])) SWIG_fail;
+    }
+
+    for (Py_ssize_t i = 0; i < $3; i++) {
+        if (!py_int_to_component(PyList_GetItem(cs2, i), &$4[i])) SWIG_fail;
+    }
+
+    $5 = py_field_func_wrap;
     $6 = &data;
 }
 
