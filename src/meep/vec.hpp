@@ -1151,7 +1151,7 @@ public:
   vec get_origin() const { return origin; }
   void set_origin(const vec &o);
   void set_origin(const ivec &o);
-  void shift_origin(const vec &s) { set_origin(origin + s); }
+  void shift_origin(const vec &s);
   void shift_origin(const ivec &s) { set_origin(io + s); }
   void shift_origin(direction d, int s) { shift_origin(unit_ivec(dim, d) * s); }
   void set_origin(direction d, int o);
