@@ -30,6 +30,49 @@
 
 namespace meep {
 
+/* Create (or check the size of) the dataset for the DFT chunks of all monitors in one
+   fields_chunk, and return the offset of this process's data.  Unlike in save_dft_hdf5,
+   the list follows next_in_chunk: next_in_dft leads to the same monitor in other chunks. */
+static size_t open_dft_dataset(dft_chunk *dft_chunks, const char *dataname, h5file *file,
+                               bool single_parallel_file, bool create) {
+  size_t my_n = 0;
+  for (dft_chunk *cur = dft_chunks; cur; cur = cur->next_in_chunk)
+    my_n += cur->N * cur->omega.size() * 2;
+  size_t n = single_parallel_file ? sum_to_all(my_n) : my_n;
+  if (create)
+    file->create_data(dataname, 1, &n);
+  else {
+    int rank;
+    size_t dims[1];
+    file->read_size(dataname, &rank, dims, 1);
+    if (rank != 1 || dims[0] != n)
+      meep::abort("incorrect dataset size (%zd vs. %zd) for the DFT monitors in fields::load %s:%s",
+                  dims[0], n, file->file_name(), dataname);
+  }
+  return single_parallel_file ? partial_sum_to_all(my_n) - my_n : 0;
+}
+
+static void dump_dft_chunks(dft_chunk *dft_chunks, const char *dataname, h5file *file,
+                            bool single_parallel_file) {
+  size_t start = open_dft_dataset(dft_chunks, dataname, file, single_parallel_file, true);
+  for (dft_chunk *cur = dft_chunks; cur; cur = cur->next_in_chunk) {
+    size_t n = cur->N * cur->omega.size() * 2;
+    file->write_chunk(1, &start, &n, (realnum *)cur->dft);
+    start += n;
+  }
+  file->done_writing_chunks();
+}
+
+static void load_dft_chunks(dft_chunk *dft_chunks, const char *dataname, h5file *file,
+                            bool single_parallel_file) {
+  size_t start = open_dft_dataset(dft_chunks, dataname, file, single_parallel_file, false);
+  for (dft_chunk *cur = dft_chunks; cur; cur = cur->next_in_chunk) {
+    size_t n = cur->N * cur->omega.size() * 2;
+    file->read_chunk(1, &start, &n, (realnum *)cur->dft);
+    start += n;
+  }
+}
+
 void fields::dump_fields_chunk_field(h5file *h5f, bool single_parallel_file,
                                      const std::string &field_name,
                                      FieldPtrGetter field_ptr_getter) {
@@ -139,8 +182,8 @@ void fields::dump(const char *filename, bool single_parallel_file) {
   for (int i = 0; i < num_chunks; i++) {
     if (single_parallel_file || chunks[i]->is_mine()) {
       char dataname[1024];
-      snprintf(dataname, 1024, "chunk%02d", i);
-      save_dft_hdf5(chunks[i]->dft_chunks, dataname, &file, 0, single_parallel_file);
+      snprintf(dataname, 1024, "chunk%02d_dft", i);
+      dump_dft_chunks(chunks[i]->dft_chunks, dataname, &file, single_parallel_file);
     }
   }
 }
@@ -273,8 +316,8 @@ void fields::load(const char *filename, bool single_parallel_file) {
   for (int i = 0; i < num_chunks; i++) {
     if (single_parallel_file || chunks[i]->is_mine()) {
       char dataname[1024];
-      snprintf(dataname, 1024, "chunk%02d", i);
-      load_dft_hdf5(chunks[i]->dft_chunks, dataname, &file, 0, single_parallel_file);
+      snprintf(dataname, 1024, "chunk%02d_dft", i);
+      load_dft_chunks(chunks[i]->dft_chunks, dataname, &file, single_parallel_file);
     }
   }
   host_write(BACKEND_ALL);
