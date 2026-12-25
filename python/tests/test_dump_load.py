@@ -645,10 +645,10 @@ class TestLoadDump(ApproxComparisonTestCase):
         sim2.load_fields(fname)
         for expected, actual in zip(at_dump, results(sim2, flux2, dft2)):
             self.assertGreater(np.max(np.abs(expected)), 0)
-            self.assertClose(expected, actual, epsilon=1e-5)
+            np.testing.assert_array_equal(actual, expected)
         sim2.run(until=10)
         for expected, actual in zip(at_end, results(sim2, flux2, dft2)):
-            self.assertClose(expected, actual, epsilon=1e-5)
+            np.testing.assert_array_equal(actual, expected)
 
 
 if __name__ == "__main__":

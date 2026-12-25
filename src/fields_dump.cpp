@@ -40,7 +40,7 @@ static size_t open_dft_dataset(dft_chunk *dft_chunks, const char *dataname, h5fi
     my_n += cur->N * cur->omega.size() * 2;
   size_t n = single_parallel_file ? sum_to_all(my_n) : my_n;
   if (create)
-    file->create_data(dataname, 1, &n);
+    file->create_data(dataname, 1, &n, false /* append_data */, false /* single_precision */);
   else {
     int rank;
     size_t dims[1];
