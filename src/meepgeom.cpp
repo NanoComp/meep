@@ -886,11 +886,12 @@ geom_epsilon::~geom_epsilon() {
 
 void geom_epsilon::set_cond_profile(meep::direction dir, meep::boundary_side side, double L,
                                     double dx, double (*P)(int, double *, void *), void *data,
-                                    double R) {
+                                    double R, double wall) {
   if (cond[dir][side].prof) delete[] cond[dir][side].prof;
 
   int N = int(L / dx + 0.5);
   cond[dir][side].L = L;
+  cond[dir][side].wall = wall;
   cond[dir][side].N = N;
   double *prof = cond[dir][side].prof = new double[N + 1];
 
@@ -1728,7 +1729,6 @@ bool geom_epsilon::has_conductivity(meep::component c) {
   return meep_geom::has_conductivity((material_type)default_material, c);
 }
 
-static meep::vec geometry_edge; // geometry_lattice.size / 2
 // TODO
 double geom_epsilon::conductivity(meep::component c, const meep::vec &r) {
   material_type material;
@@ -1746,31 +1746,20 @@ double geom_epsilon::conductivity(meep::component c, const meep::vec &r) {
 
   // if the user specified scalar absorbing layers, add their conductivities
   // to cond_val (isotropically, for both magnetic and electric conductivity).
-  LOOP_OVER_DIRECTIONS(r.dim, d) {
+  LOOP_OVER_DIRECTIONS(r.dim, d) FOR_SIDES(b) {
+    const cond_profile &layer = cond[d][b];
+    if (!layer.prof) continue;
+    // depth in the layer, from 0 where it starts to L at the cell boundary
     double x = r.in_direction(d);
-    double edge = geometry_edge.in_direction(d) - cond[d][meep::High].L;
-    if (cond[d][meep::High].prof && x >= edge) {
-      int N = cond[d][meep::High].N;
-      double ui = N * (x - edge) / cond[d][meep::High].L;
-      int i = int(ui);
-      if (i >= N)
-        cond_val += cond[d][meep::High].prof[N];
-      else {
-        double di = ui - i;
-        cond_val += cond[d][meep::High].prof[i] * (1 - di) + cond[d][meep::High].prof[i + 1] * di;
-      }
-    }
-    edge = cond[d][meep::Low].L - geometry_edge.in_direction(d);
-    if (cond[d][meep::Low].prof && x <= edge) {
-      int N = cond[d][meep::Low].N;
-      double ui = N * (edge - x) / cond[d][meep::Low].L;
-      int i = int(ui);
-      if (i >= N)
-        cond_val += cond[d][meep::Low].prof[N];
-      else {
-        double di = ui - i;
-        cond_val += cond[d][meep::Low].prof[i] * (1 - di) + cond[d][meep::Low].prof[i + 1] * di;
-      }
+    double depth = layer.L + (b == meep::High ? x - layer.wall : layer.wall - x);
+    if (depth < 0) continue;
+    double ui = layer.N * depth / layer.L;
+    int i = int(ui);
+    if (i >= layer.N)
+      cond_val += layer.prof[layer.N];
+    else {
+      double di = ui - i;
+      cond_val += layer.prof[i] * (1 - di) + layer.prof[i + 1] * di;
     }
   }
 
@@ -2129,7 +2118,6 @@ geom_epsilon *make_geom_epsilon(meep::structure *s, geometric_object_list *g, ve
   set_dimensions(sim_dims);
 
   geometry_lattice.size = size;
-  geometry_edge = vector3_to_vec(size) * 0.5;
 
   if (meep::verbosity > 0) {
     master_printf("Working in %s dimensions.\n", meep::dimension_name(s->gv.dim));
@@ -2175,11 +2163,13 @@ void set_materials_from_geom_epsilon(meep::structure *s, geom_epsilon *geps,
         if (layer->direction != ALL_DIRECTIONS && layer->direction != d) continue;
         FOR_SIDES(b) {
           if (layer->side != ALL_SIDES && layer->side != b) continue;
+          if (!s->user_volume.has_boundary(b, d)) continue; // r = 0
           pml_profile_thunk mythunk;
           mythunk.func = layer->pml_profile;
           mythunk.func_data = layer->pml_profile_data;
           geps->set_cond_profile(d, b, layer->thickness, gv.inva * 0.5, pml_profile_wrapper,
-                                 (void *)&mythunk, layer->R_asymptotic);
+                                 (void *)&mythunk, layer->R_asymptotic,
+                                 s->user_volume.corner(b).in_direction(d));
         }
       }
     }

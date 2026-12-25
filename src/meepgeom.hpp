@@ -165,6 +165,7 @@ struct pol {
 // structure to hold a conductivity profile (for scalar absorbing layers)
 struct cond_profile {
   double L;     // thickness
+  double wall;  // coordinate of the cell boundary, where the layer ends
   int N;        // number of points prof[n] from 0..N corresponding to 0..L
   double *prof; // (NULL if none)
 };
@@ -185,7 +186,8 @@ public:
   virtual ~geom_epsilon();
 
   virtual void set_cond_profile(meep::direction, meep::boundary_side, double L, double dx,
-                                double (*prof)(int, double *, void *), void *, double R);
+                                double (*prof)(int, double *, void *), void *, double R,
+                                double wall);
 
   virtual void set_volume(const meep::volume &v);
   virtual void unset_volume(void);
