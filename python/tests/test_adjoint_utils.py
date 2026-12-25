@@ -58,6 +58,39 @@ class TestAdjointUtils(ApproxComparisonTestCase):
             y = mpa.conic_filter(x, 0.24, 1.0, 1.0, dtype(20))
             self.assertClose(y, y_ref, epsilon=_TOL)
 
+    @parameterized.parameterized.expand(
+        [
+            ("small_radius", 0.24, None),
+            ("larger_than_half_width", 0.4, None),
+            ("larger_than_width", 0.8, None),
+            ("larger_than_half_width_periodic_y", 0.4, [1]),
+            ("larger_than_width_periodic_y", 0.8, [1]),
+        ]
+    )
+    def test_filter_wide_kernel(self, test_name, radius, periodic_axes):
+        """ensure that the kernel is not truncated by a narrow design region"""
+        print("Testing ", test_name)
+        Lx, Ly, resolution = 0.5, 2.0, 20
+        Nx, Ny = int(round(resolution * Lx)) + 1, int(round(resolution * Ly)) + 1
+        x = rng.rand(Nx, Ny)
+
+        # direct convolution of the padded weights with the conic kernel
+        n = int(np.ceil(radius * resolution))
+        x_pad = np.pad(x, ((n, n), (0, 0)), mode="edge")
+        x_pad = np.pad(
+            x_pad, ((0, 0), (n, n)), mode="wrap" if periodic_axes else "edge"
+        )
+        y_ref, weights = np.zeros((Nx, Ny)), 0
+        for i in range(-n, n + 1):
+            for j in range(-n, n + 1):
+                w = max(0, 1 - np.hypot(i, j) / (radius * resolution))
+                y_ref += w * x_pad[n + i : n + i + Nx, n + j : n + j + Ny]
+                weights += w
+        y_ref /= weights
+
+        y = mpa.conic_filter(x, radius, Lx, Ly, resolution, periodic_axes)
+        self.assertClose(y, y_ref, epsilon=1e-6 if mp.is_single_precision() else 1e-12)
+
 
 if __name__ == "__main__":
     unittest.main()
