@@ -50,6 +50,14 @@ class TestAdjointUtils(ApproxComparisonTestCase):
         self.assertClose(y, np.fliplr(y), epsilon=_TOL)
         self.assertClose(y, np.flipud(y), epsilon=_TOL)
 
+    def test_filter_numpy_resolution(self):
+        """ensure that the design-grid resolution can be a NumPy scalar"""
+        x = rng.rand(21, 21)
+        y_ref = mpa.conic_filter(x, 0.24, 1.0, 1.0, 20)
+        for dtype in (np.int32, np.int64, np.float32, np.float64):
+            y = mpa.conic_filter(x, 0.24, 1.0, 1.0, dtype(20))
+            self.assertClose(y, y_ref, epsilon=_TOL)
+
     @parameterized.parameterized.expand(
         [
             ("small_radius", 0.24, None),

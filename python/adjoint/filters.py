@@ -5,6 +5,7 @@ transforms.
 """
 
 import sys
+from numbers import Real
 from typing import List, Tuple, Union
 
 import numpy as np
@@ -199,8 +200,9 @@ def _get_resolution(resolution: ArrayLikeType) -> tuple:
             raise ValueError(
                 "The dimension of the design-grid resolution is incorrect."
             )
-    elif isinstance(resolution, (int, float)):
-        return resolution, resolution
+    elif isinstance(resolution, Real):
+        # Convert NumPy scalars, which can have a lower precision
+        return float(resolution), float(resolution)
     else:
         raise ValueError("The input for design-grid resolution is invalid.")
 
