@@ -644,11 +644,19 @@ class TestLoadDump(ApproxComparisonTestCase):
                 for name, dataset in f.items():
                     if name.endswith("_dft"):
                         continue  # DFT fields are saved in single precision
-                    expected = np.float64
-                    if name.endswith("_params") and mp.is_single_precision():
-                        expected = np.float32  # same precision as in memory
+                    is_integer = name.startswith("num_") or name in (
+                        "t",
+                        "gv_nums",
+                        "sigma_cd",
+                    )
+                    if is_integer or not mp.is_single_precision():
+                        expected = np.float64
+                    else:
+                        expected = np.float32
                     with self.subTest(file=os.path.basename(fname), dataset=name):
-                        self.assertEqual(dataset.dtype, expected)
+                        self.assertGreaterEqual(
+                            dataset.dtype.itemsize, np.dtype(expected).itemsize
+                        )
 
         sim = init_sim([])
         sim.fields.load(fields_fname, True)

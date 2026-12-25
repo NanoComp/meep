@@ -366,7 +366,8 @@ void structure::dump(const char *filename, bool single_parallel_file) {
           int d = sigma_cd[ft][j + 1];
           snprintf(dname, 20, "%c_%d_sigma_%d_%d", ft == 0 ? 'E' : 'H', i, c, d);
           size_t ntot = chunks[i]->gv.ntot() * num_sus[ft];
-          file.create_data(dname, 1, &ntot, false /* append_data */, false /* single_precision */);
+          file.create_data(dname, 1, &ntot, false /* append_data */,
+                           sizeof(realnum) == sizeof(float) /* single_precision */);
           if (chunks[i]->is_mine()) {
             susceptibility *sus = chunks[i]->chiP[ft];
             size_t start = 0;
