@@ -597,6 +597,71 @@ class TestLoadDump(ApproxComparisonTestCase):
             _gv_signature(sim1.structure.gv), _gv_signature(sim2.structure.gv)
         )
 
+    # Single precision is exact only for integers up to 2^24, so storing the
+    # number of grid points in it broke loading of larger grids (issue #3282).
+    # Check the types rather than dump a grid of that size.
+    def test_dump_double_precision(self):
+        dump_dirname = self._gv_dump_dir("test_dump_double_precision")
+        structure_fname = os.path.join(dump_dirname, "structure.h5")
+        layout_fname = os.path.join(dump_dirname, "layout.h5")
+        fields_fname = os.path.join(dump_dirname, "fields.h5")
+
+        def init_sim(geometry):
+            sim = mp.Simulation(
+                resolution=10,
+                cell_size=mp.Vector3(2, 2),
+                geometry=geometry,
+                sources=[
+                    mp.Source(
+                        mp.GaussianSource(1, fwidth=0.2),
+                        component=mp.Ez,
+                        center=mp.Vector3(),
+                    )
+                ],
+            )
+            sim.init_sim()
+            return sim
+
+        dispersive = mp.Medium(
+            epsilon=2,
+            E_susceptibilities=[
+                mp.LorentzianSusceptibility(frequency=1.1, gamma=0.1, sigma=0.1)
+            ],
+        )
+        sim = init_sim([mp.Block(size=mp.Vector3(1, 1, 1), material=dispersive)])
+        sim.dump_structure(structure_fname)
+        sim.dump_chunk_layout(layout_fname)
+
+        # fields::dump does not support dispersive materials
+        num_steps = 2**24 + 1
+        sim = init_sim([])
+        sim.fields.step()
+        sim.fields.t = num_steps
+        sim.fields.dump(fields_fname, True)
+
+        for fname in (structure_fname, layout_fname, fields_fname):
+            with h5py.File(fname, "r") as f:
+                for name, dataset in f.items():
+                    if name.endswith("_dft"):
+                        continue  # DFT fields are saved in single precision
+                    is_integer = name.startswith("num_") or name in (
+                        "t",
+                        "gv_nums",
+                        "sigma_cd",
+                    )
+                    if is_integer or not mp.is_single_precision():
+                        expected = np.float64
+                    else:
+                        expected = np.float32
+                    with self.subTest(file=os.path.basename(fname), dataset=name):
+                        self.assertGreaterEqual(
+                            dataset.dtype.itemsize, np.dtype(expected).itemsize
+                        )
+
+        sim = init_sim([])
+        sim.fields.load(fields_fname, True)
+        self.assertEqual(sim.fields.t, num_steps)
+
 
 if __name__ == "__main__":
     unittest.main()
