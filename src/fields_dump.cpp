@@ -40,7 +40,8 @@ static size_t open_dft_dataset(dft_chunk *dft_chunks, const char *dataname, h5fi
     my_n += cur->N * cur->omega.size() * 2;
   size_t n = single_parallel_file ? sum_to_all(my_n) : my_n;
   if (create)
-    file->create_data(dataname, 1, &n, false /* append_data */, false /* single_precision */);
+    file->create_data(dataname, 1, &n, false /* append_data */,
+                      sizeof(realnum) == sizeof(float) /* single_precision */);
   else {
     int rank;
     size_t dims[1];
@@ -131,7 +132,7 @@ void fields::dump_fields_chunk_field(h5file *h5f, bool single_parallel_file,
 
   /* write the data */
   h5f->create_data(field_name.c_str(), 1, &ntotal, false /* append_data */,
-                   false /* single_precision */);
+                   sizeof(realnum) == sizeof(float) /* single_precision */);
   for (int i = 0; i < num_chunks; i++) {
     if (chunks[i]->is_mine()) {
       size_t ntot = chunks[i]->gv.ntot();
