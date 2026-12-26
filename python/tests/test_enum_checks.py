@@ -55,6 +55,11 @@ class TestEnumChecks(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "ndim"):
                 mp.number_of_directions(bad)
 
+    def test_access_mode(self):
+        for bad in (-1, mp.h5file.WRITE + 1):
+            with self.assertRaisesRegex(ValueError, "access_mode"):
+                mp.h5file("unused.h5", bad)
+
     def test_component_lists(self):
         vol = mp.Volume(center=mp.Vector3(), size=mp.Vector3(1, 1))
         bad = mp.NO_COMPONENT + 1

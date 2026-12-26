@@ -1125,6 +1125,8 @@ ENUM_TYPEMAP("boundary_side", meep::boundary_side, meep::High, meep::Low)
 ENUM_TYPEMAP("direction", meep::direction, meep::X, meep::NO_DIRECTION)
 ENUM_TYPEMAP("boundary_condition", meep::boundary_condition, meep::Periodic, meep::None)
 ENUM_TYPEMAP("time_sink", meep::time_sink, meep::Connecting, meep::BoundarySteppingE)
+ENUM_TYPEMAP("access_mode", meep::h5file::access_mode, meep::h5file::READONLY,
+             meep::h5file::WRITE)
 ENUM_TYPEMAP("gyrotropy_model", meep::gyrotropy_model, meep::GYROTROPIC_LORENTZIAN,
              meep::GYROTROPIC_SATURATED)
 ENUM_TYPEMAP("boundary_region_kind", meep::boundary_region::boundary_region_kind,
