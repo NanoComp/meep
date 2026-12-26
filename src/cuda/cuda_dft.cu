@@ -34,7 +34,7 @@
 using namespace std;
 
 namespace meep {
-namespace MEEP_CUDA_NAMESPACE {
+namespace cuda {
 
 // the interpolation weights w of update_dft, indexed by IVEC_LOOP_COUNTER
 static vector<double> dft_weights_of(const dft_chunk *dc) {
@@ -181,5 +181,5 @@ void cuda_backend::flush_dfts() {
     }
 }
 
-} // namespace MEEP_CUDA_NAMESPACE
+} // namespace cuda
 } // namespace meep

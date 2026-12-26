@@ -34,7 +34,7 @@
 using namespace std;
 
 namespace meep {
-namespace MEEP_CUDA_NAMESPACE {
+namespace cuda {
 
 static size_t rderiv_count(const rderiv_desc &d) { return size_t(d.nz) + 1; }
 static size_t cyl_r0_count(const cyl_r0_desc &d) { return d.loop.count(); }
@@ -1182,5 +1182,5 @@ void cuda_backend::build_cyl_r0(fields_chunk *fc, int h, int ncmp) {
   }
 }
 
-} // namespace MEEP_CUDA_NAMESPACE
+} // namespace cuda
 } // namespace meep

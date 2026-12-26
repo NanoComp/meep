@@ -34,34 +34,18 @@
 
 #include "meep.hpp"
 
-/* Precision.  The kernels and the step plan use the type `real` for the device field and
-   structure arrays and their arithmetic.  Normally real is realnum, and the backend is "cuda" in
-   namespace meep::cuda.  A double-precision build also compiles every source file of the backend
-   a second time with MEEP_CUDA_SINGLE defined (the cuda_single_*.cu files): real is float there,
-   in namespace meep::cuda_single, and the backend is "cuda-single".  The host arrays (realnum)
-   and the device DFT accumulators keep the precision of the build.  (In a HIP build, the
-   backends are "hip" and "hip-single".) */
+/* The backend is "cuda", or "hip" in the HIP build.  The kernels and the step plan use the type
+   real, the precision of the build (realnum), for the device arrays and their arithmetic. */
 #ifdef MEEP_GPU_HIP
 #define MEEP_GPU_NAME "hip"
 #else
 #define MEEP_GPU_NAME "cuda"
 #endif
-#ifdef MEEP_CUDA_SINGLE
-#define MEEP_CUDA_NAMESPACE cuda_single
-#define MEEP_CUDA_BACKEND_NAME MEEP_GPU_NAME "-single"
-#else
-#define MEEP_CUDA_NAMESPACE cuda
-#define MEEP_CUDA_BACKEND_NAME MEEP_GPU_NAME
-#endif
 
 namespace meep {
-namespace MEEP_CUDA_NAMESPACE {
+namespace cuda {
 
-#ifdef MEEP_CUDA_SINGLE
-typedef float real;
-#else
 typedef realnum real;
-#endif
 
 /* The index space of one LOOP_OVER_IVECS(gv, is, ie, idx) loop (src/meep/vec.hpp):
    idx = idx0 + i1 * s1 + i2 * s2 + i3 * s3 for 0 <= ik < nk. */
@@ -457,13 +441,6 @@ void launch_dft_accumulate(const dft_desc *d_descs, int n, size_t total, int str
 void dft_transpose(const realnum *src, realnum *dst, size_t N, int Nomega, bool to_freq_major,
                    cudaStream_t stream);
 
-#ifdef MEEP_CUDA_SINGLE
-/* Conversions between the host arrays (realnum) and the device arrays (real): dst[j] = src[j]
-   for n values. */
-void launch_convert(const realnum *src, real *dst, size_t n, cudaStream_t stream);
-void launch_convert(const real *src, realnum *dst, size_t n, cudaStream_t stream);
-#endif
-
 // point reads: out[j] = complex(re[j][idx[j]], im[j] ? im[j][idx[j]] : 0)
 void launch_gather_points(const real *const *re, const real *const *im, const ptrdiff_t *idx,
                           size_t n, double *out, cudaStream_t stream);
@@ -484,7 +461,7 @@ void launch_probes(const probe_terms &p, double *out, cudaStream_t stream);
 // sets *flag to 1 if any entry of the arrays (items: zero_desc) is NaN or infinite
 void launch_finite_check(const item_batch &b, int *flag, cudaStream_t stream);
 
-} // namespace MEEP_CUDA_NAMESPACE
+} // namespace cuda
 } // namespace meep
 
 #endif // MEEP_CUDA_KERNELS_H

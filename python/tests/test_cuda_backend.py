@@ -9,9 +9,6 @@ MEEP_GPU_BITWISE=1 requires that), and in single precision all results to 1e-5. 
 that the backend does not run yet must fall back to host steps, and abort with
 allow_cpu_fallback=False.
 
-MEEP_GPU_TEST_BACKEND=cuda-single (or hip-single) runs the tests with that backend
-(single-precision fields on the GPU), with the tolerances of a single-precision build.
-
 Under MPI (mpirun -np P, all processes on one GPU or one GPU each) the same tests run with the
 chunks spread over the processes, and test_process_layouts checks that a fixed chunk layout
 gives bitwise identical fields and DFT arrays with its chunks on 1, 2 or 3 processes.
@@ -31,14 +28,11 @@ def _available(backend):
     return backend in mp.registered_backends()
 
 
-# the backend tested: "cuda" or "cuda-single", or in a HIP build "hip" or "hip-single"
-BACKEND = os.environ.get("MEEP_GPU_TEST_BACKEND")
-if not BACKEND:
-    BACKEND = "hip" if _available("hip") else "cuda"
+# the backend tested: "cuda", or "hip" in a HIP build
+BACKEND = "hip" if _available("hip") else "cuda"
 CUDA = _available(BACKEND)
 SINGLE_PROCESS = mp.count_processors() == 1
-# single-precision fields: a single-precision build, or the cuda-single backend
-SINGLE_PRECISION = mp.is_single_precision() or BACKEND.endswith("-single")
+SINGLE_PRECISION = mp.is_single_precision()
 # MEEP_GPU_BITWISE=1: require results identical to the CPU (double precision, kernels built
 # without FMA contraction, which is the default)
 BITWISE = os.environ.get("MEEP_GPU_BITWISE") == "1" and not SINGLE_PRECISION
@@ -48,10 +42,9 @@ BITWISE = os.environ.get("MEEP_GPU_BITWISE") == "1" and not SINGLE_PRECISION
 TOL_SINGLE = 1e-5
 
 
-def _tolerance(key, backend=BACKEND):
-    """Largest relative difference from the CPU accepted for result `key` of `backend`."""
-    single = mp.is_single_precision() or backend.endswith("-single")
-    if single:
+def _tolerance(key):
+    """Largest relative difference from the CPU accepted for result `key`."""
+    if SINGLE_PRECISION:
         return TOL_SINGLE
     if os.environ.get("MEEP_GPU_BITWISE") == "1":
         return 0.0
@@ -264,13 +257,13 @@ def _relerr(ref, res, scale=0.0):
     return diff / scale if scale > 0 else diff
 
 
-def _scales(ref, backend=BACKEND):
+def _scales(ref):
     """With single-precision fields, the error of a result that is zero up to rounding (a field
     component that the source does not excite, a DFT that vanishes by symmetry) is relative to
     the largest result of its kind (fields and probes, DFT fields, or fluxes), or to the largest
     field if all results of its kind are zero up to rounding.  (Otherwise the rounding noise of
     the double-precision reference is compared with the noise of single precision.)"""
-    if not (mp.is_single_precision() or backend.endswith("-single")):
+    if not SINGLE_PRECISION:
         return {key: 0.0 for key in ref}
 
     def kind(key):
@@ -594,14 +587,10 @@ class TestCudaBackend(unittest.TestCase):
         """Two simulations stepped alternately, without waiting for the GPU in between, match
         the CPU.  With several processes and NCCL, the simulations share the communicator of the
         process, whose calls must run in the order in which they were issued on every
-        process.  In a double-precision build the second simulation has the other precision
-        ("cuda" and "cuda-single" share the communicator)."""
+        process."""
         procs = list(range(mp.count_processors()))
         configs = [dict(real=False), dict(material="lorentzian", sources="volume")]
-        gpu = BACKEND.replace("-single", "")
-        single = BACKEND.endswith("-single") or mp.is_single_precision()
-        other = gpu if single else gpu + "-single"
-        backends = [BACKEND, other]
+        backends = [BACKEND, BACKEND]
 
         def run(backends):
             sims = [
@@ -629,11 +618,11 @@ class TestCudaBackend(unittest.TestCase):
                 k: sim.get_array(component=c, cmplx=cmplx)
                 for k, c in zip(keys, (mp.Ex, mp.Ez, mp.Hy))
             }
-            scales = _scales(a, backend)
+            scales = _scales(a)
             for key in keys:
                 self.assertLessEqual(
                     _relerr(a[key], b[key], scales[key]),
-                    _tolerance(key, backend),
+                    _tolerance(key),
                     f"{key} {backend} {kwargs}",
                 )
 

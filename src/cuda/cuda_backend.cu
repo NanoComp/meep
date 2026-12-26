@@ -33,7 +33,7 @@ using namespace std;
 
 namespace meep {
 
-namespace MEEP_CUDA_NAMESPACE {
+namespace cuda {
 
 void check(cudaError_t err, const char *what) {
   if (err != cudaSuccess) meep::abort("GPU error in %s: %s", what, cudaGetErrorString(err));
@@ -53,7 +53,6 @@ void cuda_backend::init_transport() {
   if (n < 2 || (t && !strcmp(t, "mpi"))) return;
   cudaDeviceProp prop;
   check(cudaGetDeviceProperties(&prop, device), "cudaGetDeviceProperties");
-  // (the communicators are shared with the "cuda-single" backend, compiled in another namespace)
   const ::meep::cuda::nccl_link *l = ::meep::cuda::shared_nccl_link(prop.uuid.bytes);
   if (!l) {
     if (verbosity > 1)
@@ -245,7 +244,6 @@ cuda_backend::~cuda_backend() {
       (void)cudaFree(e.second.d);
   for (auto &e : dft_mirror)
     (void)cudaFree(e.second.d);
-  staging.reset();
   for (int r = 0; r < RING; r++) {
     if (block_host[r]) (void)cudaFreeHost(block_host[r]);
     if (block_done[r]) (void)cudaEventDestroy(block_done[r]);
@@ -323,9 +321,6 @@ template <typename T> bool cuda_backend::sync_mirror(mirror_map<T> &m, const hos
 }
 
 template bool cuda_backend::sync_mirror<real>(mirror_map<real> &m, const host_arrays &arrays);
-#ifdef MEEP_CUDA_SINGLE
-template bool cuda_backend::sync_mirror<realnum>(mirror_map<realnum> &m, const host_arrays &arrays);
-#endif
 
 real *cuda_backend::dev(const realnum *host) const {
   if (!host) return NULL;
@@ -348,43 +343,13 @@ real *cuda_backend::dev_point(const realnum *p) const {
   return it->second.d + off;
 }
 
-/* Copies between the host arrays and their device copies.  When real is not realnum (the
-   "cuda-single" backend), the host values are copied to a device staging buffer and converted
-   there (in our tests twice as fast as converting on the host), in pieces of at most STAGE
-   values, and the buffer is freed after each upload or download.  After a download the host
-   holds the device values widened to realnum. */
-#ifdef MEEP_CUDA_SINGLE
-static const size_t STAGE = size_t(1) << 23;
-#endif
-
+// copies between the host arrays and their device copies, ordered on the stream
 void cuda_backend::to_device(real *d, const realnum *h, size_t n) {
-#ifdef MEEP_CUDA_SINGLE
-  staging.resize(std::max(staging.size(), std::min(n, STAGE)));
-  for (size_t k = 0; k < n; k += STAGE) {
-    const size_t m = std::min(STAGE, n - k);
-    check(
-        cudaMemcpyAsync(staging.data(), h + k, m * sizeof(realnum), cudaMemcpyHostToDevice, stream),
-        "upload");
-    launch_convert(staging.data(), d + k, m, stream);
-  }
-#else
   check(cudaMemcpyAsync(d, h, n * sizeof(realnum), cudaMemcpyHostToDevice, stream), "upload");
-#endif
 }
 
 void cuda_backend::to_host(realnum *h, const real *d, size_t n) {
-#ifdef MEEP_CUDA_SINGLE
-  staging.resize(std::max(staging.size(), std::min(n, STAGE)));
-  for (size_t k = 0; k < n; k += STAGE) {
-    const size_t m = std::min(STAGE, n - k);
-    launch_convert(d + k, staging.data(), m, stream);
-    check(
-        cudaMemcpyAsync(h + k, staging.data(), m * sizeof(realnum), cudaMemcpyDeviceToHost, stream),
-        "download");
-  }
-#else
   check(cudaMemcpyAsync(h, d, n * sizeof(realnum), cudaMemcpyDeviceToHost, stream), "download");
-#endif
 }
 
 // the arrays of the BACKEND_FIELDS scope, each once (H and B, or E and D, may share an array),
@@ -469,7 +434,6 @@ void cuda_backend::copy_fields_to_device(fields &f) {
   for (const auto &a : scope_field_arrays(f))
     to_device(dev(a.first), a.first, a.second);
   check(cudaStreamSynchronize(stream), "upload");
-  staging.reset();
   // sparse polarizations: the plan copies them into its sets
   pols_from_host = true;
   for (int i = 0; i < f.num_chunks; i++)
@@ -534,7 +498,6 @@ void cuda_backend::download(fields &f, int scope) {
                   "download");
           }
   check(cudaStreamSynchronize(stream), "download");
-  staging.reset();
   if (scope & BACKEND_FIELDS) download_pols(f);
 }
 
@@ -751,7 +714,6 @@ void cuda_backend::upload_structure(fields &f) {
   for (const auto &a : arrays)
     to_device(dev_structure(a.first), a.first, a.second);
   check(cudaStreamSynchronize(stream), "structure upload");
-  staging.reset();
 }
 
 static size_t zero_count(const zero_desc &d) { return d.n; }
@@ -1242,27 +1204,18 @@ int cuda_backend::advance_with_probes(fields &f, int n, const probe_plan &plan, 
   return n;
 }
 
-} // namespace MEEP_CUDA_NAMESPACE
+} // namespace cuda
 
-#ifdef MEEP_CUDA_SINGLE
-fields_backend *make_cuda_single_backend(const fields &f) {
-#else
 fields_backend *make_cuda_backend(const fields &f) {
-#endif
   (void)f;
-  return new MEEP_CUDA_NAMESPACE::cuda_backend();
+  return new cuda::cuda_backend();
 }
-
-#ifndef MEEP_CUDA_SINGLE
-#if !MEEP_SINGLE
-fields_backend *make_cuda_single_backend(const fields &f); // cuda_single_backend.cu
-#endif
 
 /* The entry point of the backend library (meep-cuda.so, or meep-hip.so), which libmeep calls when
    it loads the library (see src/backend.cpp): registers the backends, unless libmeep comes from
    another build or this process has no GPU, and then returns the reason. */
 extern "C" const char *meep_backend_library_init(const char *build_id) {
-  if (strcmp(build_id, MEEP_BUILD_ID)) return "from another build of Meep";
+  if (strcmp(build_id, MEEP_BACKEND_BUILD_ID)) return "from another build of Meep";
   int count = 0;
   const cudaError_t err = cudaGetDeviceCount(&count);
   if (err != cudaSuccess) {
@@ -1272,13 +1225,7 @@ extern "C" const char *meep_backend_library_init(const char *build_id) {
   }
   if (count < 1) return "no GPU found";
   register_backend(MEEP_GPU_NAME, make_cuda_backend);
-#if MEEP_SINGLE // single-precision fields on the GPU: the same backend in this build
-  register_backend(MEEP_GPU_NAME "-single", make_cuda_backend);
-#else
-  register_backend(MEEP_GPU_NAME "-single", make_cuda_single_backend);
-#endif
   return NULL;
 }
-#endif
 
 } // namespace meep
