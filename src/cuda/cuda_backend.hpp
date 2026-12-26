@@ -30,11 +30,8 @@
    copied to the device once per step.  The kernels round like the host loops they mirror, so
    in double precision a GPU step reproduces the CPU step bit for bit.
 
-   The device arrays of the fields and structure have the type real (cuda_kernels.hpp): realnum
-   for the "cuda" backend, float for "cuda-single" in a double-precision build, whose copies to
-   and from the host arrays convert the values on the device (to_device, to_host).  The DFT
-   arrays, the per-step values and the values read back (gather, probes) keep the host's
-   precision.
+   The device arrays have the precision of the build (real, cuda_kernels.hpp, is realnum), so
+   copies between the host and the device copy the values as they are (to_device, to_host).
 
    Under MPI each process steps its own chunks on its own GPU, and the boundary exchange
    between processes sends the messages of fields::step_boundaries from pinned host buffers
@@ -60,7 +57,7 @@
 #include "cuda_kernels.hpp"
 
 namespace meep {
-namespace MEEP_CUDA_NAMESPACE {
+namespace cuda {
 
 void check(cudaError_t err, const char *what); // aborts with a message on error
 [[noreturn]] void internal_error(const char *what);
@@ -255,7 +252,7 @@ public:
   cuda_backend();
   ~cuda_backend();
 
-  const char *name() const { return MEEP_CUDA_BACKEND_NAME; }
+  const char *name() const { return MEEP_GPU_NAME; }
   void attach(fields &f);
   int advance(fields &f, int n);
   int advance_with_probes(fields &f, int n, const probe_plan &plan, int stride,
@@ -284,11 +281,9 @@ private:
   real *dev(const realnum *host) const;           // the device copy of a host array, or NULL
   real *dev_structure(const realnum *host) const; // likewise for structure arrays
   real *dev_point(const realnum *p) const;        // a point inside a fields array, or NULL
-  /* host <-> device copies of n values, ordered on the stream; when real is not realnum, the
-     values are converted on the device through the staging buffer */
+  // host <-> device copies of n values, ordered on the stream
   void to_device(real *d, const realnum *h, size_t n);
   void to_host(realnum *h, const real *d, size_t n);
-  device_vector<realnum> staging;
   static host_arrays scope_field_arrays(const fields &f); // BACKEND_FIELDS, with polarizations
   static host_arrays all_field_arrays(const fields &f);   // the scope and f_minus_p
 
@@ -523,7 +518,7 @@ private:
   void finite_result(); // waits for the pending check, aborts if it failed
 };
 
-} // namespace MEEP_CUDA_NAMESPACE
+} // namespace cuda
 } // namespace meep
 
 #endif // MEEP_CUDA_BACKEND_H

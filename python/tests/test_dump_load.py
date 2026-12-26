@@ -597,6 +597,59 @@ class TestLoadDump(ApproxComparisonTestCase):
             _gv_signature(sim1.structure.gv), _gv_signature(sim2.structure.gv)
         )
 
+    # The data of every monitor must be restored: a flux monitor consists of
+    # separate E and H monitors, and there can be several monitors in a chunk.
+    def test_load_dump_fields_multiple_monitors(self):
+        def make_sim():
+            sim = mp.Simulation(
+                resolution=12,
+                cell_size=mp.Vector3(4, 4),
+                boundary_layers=[mp.PML(0.7)],
+                sources=[
+                    mp.Source(
+                        mp.GaussianSource(1, fwidth=0.5),
+                        component=mp.Ez,
+                        center=mp.Vector3(),
+                    )
+                ],
+            )
+            flux = [
+                sim.add_flux(
+                    1,
+                    0.2,
+                    nfreq,
+                    mp.FluxRegion(center=mp.Vector3(x), size=mp.Vector3(0, 2)),
+                )
+                for x, nfreq in ((-0.7, 3), (0.9, 5))
+            ]
+            dft = sim.add_dft_fields(
+                [mp.Ez, mp.Hy], 1, 0, 1, center=mp.Vector3(), size=mp.Vector3(1, 1)
+            )
+            return sim, flux, dft
+
+        def results(sim, flux, dft):
+            return [np.array(mp.get_fluxes(f)) for f in flux] + [
+                sim.get_dft_array(dft, c, 0) for c in (mp.Ez, mp.Hy)
+            ]
+
+        fname = os.path.join(self._gv_dump_dir("test_load_dump_monitors"), "f.h5")
+        sim1, flux1, dft1 = make_sim()
+        sim1.run(until=8)
+        sim1.dump_fields(fname)
+        at_dump = results(sim1, flux1, dft1)
+        sim1.run(until=10)
+        at_end = results(sim1, flux1, dft1)
+
+        sim2, flux2, dft2 = make_sim()
+        sim2.init_sim()
+        sim2.load_fields(fname)
+        for expected, actual in zip(at_dump, results(sim2, flux2, dft2)):
+            self.assertGreater(np.max(np.abs(expected)), 0)
+            np.testing.assert_array_equal(actual, expected)
+        sim2.run(until=10)
+        for expected, actual in zip(at_end, results(sim2, flux2, dft2)):
+            np.testing.assert_array_equal(actual, expected)
+
     # Single precision is exact only for integers up to 2^24, so storing the
     # number of grid points in it broke loading of larger grids (issue #3282).
     # Check the types rather than dump a grid of that size.
@@ -642,8 +695,6 @@ class TestLoadDump(ApproxComparisonTestCase):
         for fname in (structure_fname, layout_fname, fields_fname):
             with h5py.File(fname, "r") as f:
                 for name, dataset in f.items():
-                    if name.endswith("_dft"):
-                        continue  # DFT fields are saved in single precision
                     is_integer = name.startswith("num_") or name in (
                         "t",
                         "gv_nums",

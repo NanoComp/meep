@@ -101,48 +101,38 @@ Precision
 
 If Meep is compiled in double precision (the default), the default GPU backend performs the same floating-point operations as the CPU code in the same order, so that the fields after any number of timesteps are identical bit for bit to those of the CPU code run with the same number of MPI processes. For this, the GPU kernels are compiled without fused multiply-add instructions (`nvcc -fmad=false`). Building with `make NVCC_FMAD=true` allows them: the results then differ from the CPU in the last bits, and since a timestep is limited by memory bandwidth rather than by arithmetic, the gain is small (less than 1% in our tests).
 
-With [single-precision fields](Build_From_Source.md#floating-point-precision-of-the-fields-and-materials-arrays) (`--enable-single`), the backend stores and updates the fields in single precision, like the CPU code. It evaluates some terms in single precision that the CPU code evaluates in double precision, so its results agree with those of the CPU to single-precision rounding, but not bit for bit. Single precision halves the memory traffic of a timestep, and it is much faster on GPUs with a low double-precision throughput, which includes most consumer GPUs.
+With [single-precision fields](Build_From_Source.md#floating-point-precision-of-the-fields-and-materials-arrays) (`--with-precision=single`, or `MEEP_PRECISION=single` with Meep built in both precisions, such as the wheels on PyPI), the backend stores and updates the fields in single precision, like the CPU code. It evaluates some terms in single precision that the CPU code evaluates in double precision, so its results agree with those of the CPU to single-precision rounding, but not bit for bit.
 
-### Single precision on the GPU only
+Single precision is faster: it halves the memory traffic of a timestep and the GPU memory of the fields. For example, on an NVIDIA A100 GPU with 40 GB:
 
-A double-precision build of Meep also has the backend `"cuda-single"`, which stores and updates the fields on the GPU in single precision while everything else stays in double precision:
+| Simulation | Double precision: ms/step, GPU memory | Single precision |
+|---|---|---|
+| 3D, 192<sup>3</sup> voxels with PML | 2.15 ms, 1756 MiB | 1.29 ms, 1174 MiB |
+| the same with a 3-pole Lorentzian material | 2.36 ms | 1.44 ms |
+| the same with a 20-pole Lorentzian material | 2.93 ms, 3194 MiB | 1.92 ms, 2166 MiB |
+| 3D, 384<sup>3</sup> voxels with PML | 14.9 ms, 8566 MiB | 8.45 ms, 5046 MiB |
+| the same with a 3-pole Lorentzian material | 16.3 ms, 9648 MiB | 9.30 ms, 5794 MiB |
 
-```py
-sim = mp.Simulation(..., backend="cuda-single")
-```
+The gain is larger on GPUs with a low double-precision throughput, which includes most consumer GPUs.
 
-or `MEEP_BACKEND=cuda-single`. The choice is made at run time, so the same installation runs a simulation in double precision on the CPU or with `"cuda"`, and in single precision with `"cuda-single"`. In a build with `--enable-single`, `"cuda-single"` is the same as `"cuda"`.
+The results differ from those of double precision by single-precision rounding, accumulated over the run. For typical simulations this is far below the discretization error, as the following comparisons show: each is a tutorial-style computation run in single precision, compared with the same computation in double precision (with the same number of timesteps). The errors were measured with the CPU code; the GPU backend gives the same results to single-precision rounding.
 
-With `"cuda-single"`, the GPU holds in single precision every array that is updated at each timestep (the fields, the PML and conductivity auxiliary fields, the polarizations of dispersive materials and the populations of multilevel atoms) and the material arrays that the timestep reads ($\varepsilon^{-1}$, $\chi^{(2)}$, $\chi^{(3)}$, conductivities, PML profiles, and the coefficients of the polarizations), and it updates them with the arithmetic of a single-precision build. In double precision remain: the CPU and all of its arrays, so that the structure, the sources, the analysis after the run (fluxes, Harminv, mode coefficients, near-to-far projections, the adjoint solver) and everything Meep computes on the CPU run in double precision as usual; the DFT fields on the GPU, which are accumulated in double precision from the single-precision field values; the field values that the GPU returns for `get_field_point`, Harminv and `stop_when_fields_decayed`; and the time dependence of the sources, which the CPU evaluates at each timestep. Copies between the CPU and the GPU convert the values on the GPU, so that after a copy to the CPU the CPU arrays hold the single-precision values of the GPU. With MPI, the processes exchange single-precision values (half the bytes of double precision) through MPI or NCCL; all processes must use the same backend.
+| Computation (timesteps) | Result compared with double precision | Error in single precision |
+|---|---|---|
+| Transmission around a waveguide bend, `bend-flux.py` at resolution 20 (2.8×10<sup>4</sup>) | transmittance, 100 frequencies: largest absolute error | 3×10<sup>-6</sup> |
+| | reflectance, with the incident fields subtracted (`load_minus_flux_data`) | 1×10<sup>-5</sup> |
+| Ring resonator modes with Harminv, `ring.py` with inner radius 2 (10<sup>6</sup>) | frequency of the modes with Q = 3.1×10<sup>4</sup>, 1.7×10<sup>5</sup> and 8.1×10<sup>5</sup>: relative error | ≤ 5×10<sup>-9</sup> |
+| | Q of these modes: relative error | 4×10<sup>-6</sup>, 7×10<sup>-4</sup>, 4×10<sup>-3</sup> |
+| The same, run 10× shorter (10<sup>5</sup>) | Q of the Q = 1.4×10<sup>5</sup> mode: relative error | 0.12 |
+| Slab of a 3-pole Lorentzian material (8×10<sup>4</sup>) | transmittance, 200 frequencies: largest absolute error | 1.8×10<sup>-5</sup> |
+| Slab of a 10-pole Lorentzian material (8×10<sup>4</sup>) | transmittance, 200 frequencies: largest absolute error | 2.4×10<sup>-5</sup> |
+| Reflectance of a waveguide taper, `mode-decomposition.py` (3.7×10<sup>4</sup>) | reflectance from the mode coefficients: relative error | 5×10<sup>-4</sup> |
+| | reflected mode coefficient: relative error | 4×10<sup>-4</sup> |
+| LDOS of a metal cavity, `metal-cavity-ldos.py` (1.2×10<sup>5</sup>) | LDOS from `dft_ldos`: relative error | 3×10<sup>-7</sup> |
+| | Q (Harminv): relative error | 6×10<sup>-7</sup> |
+| Adjoint gradient of a mode-overlap objective over a 31×31 material grid (`meep.adjoint`) | gradient: relative error (2-norm) | 5×10<sup>-7</sup> |
 
-The results differ from those of double precision by single-precision rounding, accumulated over the run. For typical simulations this is far below the discretization error, as the following comparisons show: each is a tutorial-style computation run with `"cuda-single"` and, for reference, with the CPU code of an `--enable-single` build, compared with the same computation in double precision (with the same number of timesteps).
-
-| Computation (timesteps) | Result compared with double precision | `"cuda-single"` | CPU, `--enable-single` |
-|---|---|---|---|
-| Transmission around a waveguide bend, `bend-flux.py` at resolution 20 (2.8×10<sup>4</sup>) | transmittance, 100 frequencies: largest absolute error | 9×10<sup>-6</sup> | 3×10<sup>-6</sup> |
-| | reflectance, with the incident fields subtracted (`load_minus_flux_data`) | 6×10<sup>-6</sup> | 1×10<sup>-5</sup> |
-| Ring resonator modes with Harminv, `ring.py` with inner radius 2 (10<sup>6</sup>) | frequency of the modes with Q = 3.1×10<sup>4</sup>, 1.7×10<sup>5</sup> and 8.1×10<sup>5</sup>: relative error | ≤ 5×10<sup>-9</sup> | ≤ 5×10<sup>-9</sup> |
-| | Q of these modes: relative error | 1×10<sup>-6</sup>, 2×10<sup>-7</sup>, 1×10<sup>-4</sup> | 4×10<sup>-6</sup>, 7×10<sup>-4</sup>, 4×10<sup>-3</sup> |
-| The same, run 10× shorter (10<sup>5</sup>) | Q of the Q = 1.4×10<sup>5</sup> mode: relative error | 0.11 | 0.12 |
-| Slab of a 3-pole Lorentzian material (8×10<sup>4</sup>) | transmittance, 200 frequencies: largest absolute error | 1.5×10<sup>-5</sup> | 1.8×10<sup>-5</sup> |
-| Slab of a 10-pole Lorentzian material (8×10<sup>4</sup>) | transmittance, 200 frequencies: largest absolute error | 2.2×10<sup>-5</sup> | 2.4×10<sup>-5</sup> |
-| Reflectance of a waveguide taper, `mode-decomposition.py` (3.7×10<sup>4</sup>) | reflectance from the mode coefficients: relative error | 2×10<sup>-5</sup> | 5×10<sup>-4</sup> |
-| | reflected mode coefficient: relative error | 1×10<sup>-4</sup> | 4×10<sup>-4</sup> |
-| LDOS of a metal cavity, `metal-cavity-ldos.py` (1.2×10<sup>5</sup>) | LDOS from `dft_ldos`: relative error | 2×10<sup>-7</sup> | 3×10<sup>-7</sup> |
-| | Q (Harminv): relative error | 2×10<sup>-7</sup> | 6×10<sup>-7</sup> |
-| Adjoint gradient of a mode-overlap objective over a 31×31 material grid (`meep.adjoint`) | gradient: relative error (2-norm) | 5×10<sup>-7</sup> | 5×10<sup>-7</sup> |
-
-In the shorter ring run, the high-Q modes decay by only a few percent over the run, and their Q is not determined by it even in double precision: Harminv's Q changes by 25% between 80% and all of the double-precision samples. In single precision, as in double precision, determining a Q of 10<sup>5</sup> requires a run long enough for the mode to decay noticeably. Some computations are more sensitive: the laser of the test `test_multilevel_atom.py` (10<sup>6</sup> timesteps) settles to a different state in single precision, with either `"cuda-single"` or an `--enable-single` build.
-
-On the same GPU, `"cuda-single"` takes its timesteps as fast as `"cuda"` in a single-precision build, and needs about the same GPU memory:
-
-| Simulation (A100 GPU with 40 GB) | `"cuda"`: ms/step, GPU memory | `"cuda-single"` | `"cuda"`, `--enable-single` build |
-|---|---|---|---|
-| 3D, 192<sup>3</sup> voxels with PML | 2.15 ms, 1756 MiB | 1.29 ms, 1174 MiB | 1.29 ms, 1174 MiB |
-| the same with a 3-pole Lorentzian material | 2.36 ms | 1.44 ms | 1.44 ms |
-| the same with a 20-pole Lorentzian material | 2.93 ms, 3194 MiB | 1.92–1.98 ms, 2166 MiB | 1.92 ms, 2166 MiB |
-| 3D, 384<sup>3</sup> voxels with PML | 14.9 ms, 8566 MiB | 8.33 ms, 5046 MiB | 8.45 ms, 5046 MiB |
-| the same with a 3-pole Lorentzian material | 16.3 ms, 9648 MiB | 9.13 ms, 5794 MiB | 9.30 ms, 5794 MiB |
+In the shorter ring run, the high-Q modes decay by only a few percent over the run, and their Q is not determined by it even in double precision: Harminv's Q changes by 25% between 80% and all of the double-precision samples. In single precision, as in double precision, determining a Q of 10<sup>5</sup> requires a run long enough for the mode to decay noticeably. Some computations are more sensitive: the laser of the test `test_multilevel_atom.py` (10<sup>6</sup> timesteps) settles to a different state in single precision.
 | the same with a 20-pole Lorentzian material | 20.5 ms, 15084 MiB | 10.6–11.7 ms, 9394 MiB | 11.5–12.5 ms, 9394 MiB |
 | cylindrical coordinates, m = 1, 512×1024 voxels | 0.51 ms | 0.37 ms | 0.37 ms |
 | 2D, 1024<sup>2</sup> voxels | 0.27 ms | 0.19 ms | 0.19 ms |
@@ -158,12 +148,12 @@ The GPU pays off most for large simulations. For example, a 3d simulation of 200
 
 -   **Prefer one long `run` to many short ones.** At the end of each `run`, Meep copies the fields back to the CPU (`MEEP_BACKEND_END_SYNC=0` skips this copy; Meep's own functions copy the data they read anyway).
 
--   **Mind the GPU memory.** The backend keeps the fields, the materials, the PML auxiliary fields and the DFT fields on the GPU. In our tests, 50 million voxels with PML fit on a GPU with 40 GB in double precision. If a simulation does not fit, use several GPUs with MPI or single precision (`backend="cuda-single"` halves the GPU memory of the fields).
+-   **Mind the GPU memory.** The backend keeps the fields, the materials, the PML auxiliary fields and the DFT fields on the GPU. In our tests, 50 million voxels with PML fit on a GPU with 40 GB in double precision. If a simulation does not fit, use several GPUs with MPI or single precision, which halves the GPU memory of the fields.
 
 AMD GPUs (HIP)
 --------------
 
-The same backend can be built with [HIP](https://rocm.docs.amd.com/projects/HIP/en/latest/) for AMD GPUs, by configuring Meep with `--with-hip`, alone or together with `--with-cuda` (see [Build From Source](Build_From_Source.md#cuda)); the x86_64 Linux wheels on PyPI include it too, and need the ROCm 7 runtime on the library path (e.g. `/opt/rocm/lib`) to use it. The backends are named `"hip"` and `"hip-single"`, and the rest of this page applies to them, with [RCCL](https://github.com/ROCm/rccl) (`--with-rccl`) in place of NCCL (`--with-nccl`), `HIP_VISIBLE_DEVICES` in place of `CUDA_VISIBLE_DEVICES`, and `make HIP_FP_CONTRACT=fast` in place of `make NVCC_FMAD=true`. It has been tested on AMD Instinct MI300X GPUs with ROCm 6.4: if Meep is compiled in double precision (the default), the default HIP backend `"hip"` gives results identical bit for bit to those of the CPU code, as `"cuda"` does.
+The same backend can be built with [HIP](https://rocm.docs.amd.com/projects/HIP/en/latest/) for AMD GPUs, by configuring Meep with `--with-hip`, alone or together with `--with-cuda` (see [Build From Source](Build_From_Source.md#cuda)); the x86_64 Linux wheels on PyPI include it too, and need the ROCm 7 runtime on the library path (e.g. `/opt/rocm/lib`) to use it. The backend is named `"hip"`, and the rest of this page applies to it, with [RCCL](https://github.com/ROCm/rccl) (`--with-rccl`) in place of NCCL (`--with-nccl`), `HIP_VISIBLE_DEVICES` in place of `CUDA_VISIBLE_DEVICES`, and `make HIP_FP_CONTRACT=fast` in place of `make NVCC_FMAD=true`. It has been tested on AMD Instinct MI300X GPUs with ROCm 6.4: if Meep is compiled in double precision (the default), the default HIP backend `"hip"` gives results identical bit for bit to those of the CPU code, as `"cuda"` does.
 
 The Backend Interface
 ---------------------
@@ -179,4 +169,4 @@ MEEP_BACKEND=mock MEEP_BACKEND_END_SYNC=0 make check
 Other tests of backends:
 
 -   [tests/backend_contract.cpp](https://github.com/NanoComp/meep/blob/master/tests/backend_contract.cpp) checks that every registered backend reproduces CPU runs bit for bit, including attaching and detaching in the middle of a run, probes, copies of the fields and epochs under MPI.
--   `MEEP_BACKEND=cuda make check` runs the Python tests on the GPU, and [python/tests/test_cuda_backend.py](https://github.com/NanoComp/meep/blob/master/python/tests/test_cuda_backend.py) compares GPU and CPU runs directly (with `MEEP_GPU_TEST_BACKEND=cuda-single`, the runs of the `"cuda-single"` backend, to single-precision tolerances).
+-   `MEEP_BACKEND=cuda make check` runs the Python tests on the GPU, and [python/tests/test_cuda_backend.py](https://github.com/NanoComp/meep/blob/master/python/tests/test_cuda_backend.py) compares GPU and CPU runs directly.

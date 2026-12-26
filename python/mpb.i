@@ -17,6 +17,13 @@
 
 %module(package="meep.mpb") mpb
 
+// the compiled module of the precision that MEEP_PRECISION asks for (see ../_precision.py)
+%pythonbegin %{
+from .._precision import use_modules as _use_modules
+
+_use_modules(__name__, "_mpb")
+%}
+
 %{
 #define SWIG_FILE_WITH_INIT
 

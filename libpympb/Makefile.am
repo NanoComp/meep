@@ -17,3 +17,12 @@ libpympb_la_SOURCES = pympb.cpp pympb.hpp
 libpympb_la_LIBADD = $(LIBMEEP)
 libpympb_la_LDFLAGS = -no-undefined -version-info @SHARED_VERSION_INFO@
 libpympb_la_CPPFLAGS = $(AM_CPPFLAGS)
+
+if BOTH_PRECISIONS
+# configure --with-precision=both: the same library for libmeep_single
+lib_LTLIBRARIES += libpympb_single.la
+libpympb_single_la_SOURCES = $(libpympb_la_SOURCES)
+libpympb_single_la_LIBADD = $(top_builddir)/src/libmeep_single.la
+libpympb_single_la_LDFLAGS = $(libpympb_la_LDFLAGS)
+libpympb_single_la_CPPFLAGS = $(AM_CPPFLAGS) -DMEEP_SINGLE=1
+endif

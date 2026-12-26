@@ -29,7 +29,7 @@
 using namespace std;
 
 namespace meep {
-namespace MEEP_CUDA_NAMESPACE {
+namespace cuda {
 
 namespace {
 // the contributions of a half step in host order, grouped by target point
@@ -164,5 +164,5 @@ void cuda_backend::build_source_plan(fields &f) {
   block_scalars = 8 * src_times.size(); // 4 half steps x complex<double>
 }
 
-} // namespace MEEP_CUDA_NAMESPACE
+} // namespace cuda
 } // namespace meep

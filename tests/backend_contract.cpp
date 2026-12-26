@@ -94,9 +94,11 @@ static bool same_results(const run_result &a, const run_result &b) {
   return same(a.final_field, b.final_field);
 }
 
-// the backends under test: the mocks, and the GPU backends of this build that find a GPU
+// the backends under test: the mocks, and the GPU backends of this build that find a GPU, in
+// double precision: in single precision, their results agree with the CPU only to rounding
 static vector<const char *> backends_under_test() {
   vector<const char *> b = {"mock", "mock-probes"};
+  if (MEEP_SINGLE) return b;
   for (const std::string &name : registered_backends())
     if (name == "cuda")
       b.push_back("cuda");

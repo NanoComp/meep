@@ -4802,7 +4802,7 @@ def my_step(sim, todo):
 
 ### Accelerator Backends
 
-An optional accelerator backend can take the timesteps of a simulation: Meep built with `--with-cuda` has a backend named `"cuda"` that takes them on an NVIDIA GPU (see [GPU Acceleration](GPU_Acceleration.md)), and a backend named `"cuda-single"` that takes them on the GPU with the fields stored in single precision, everything else staying in double precision (see [GPU Acceleration/Precision](GPU_Acceleration.md#single-precision-on-the-gpu-only)). Built with `--with-hip` for AMD GPUs, these backends are named `"hip"` and `"hip-single"`. The reference backends `"mock"` and `"mock-probes"` take their timesteps with the CPU code and are meant for testing, and `"cpu"` means no backend. `meep.registered_backends()` returns the names of the backends that can be used in the process: a GPU backend only if its library is found and finds a GPU. The backend is chosen with the `backend` and `allow_cpu_fallback` parameters of the [`Simulation`](#the-simulation-class) constructor, or with environment variables, and attached when the fields are created. Afterwards, `sim.fields.backend_name()` returns its name, and `sim.fields.backend_stats` counts its work in the attributes `backend_steps` (timesteps taken by the backend), `fallback_steps` (timesteps taken on the CPU while the backend was attached), `downloads` (copies of the fields or DFT data from the backend to the CPU) and `uploads` (copies from the CPU to the backend).
+An optional accelerator backend can take the timesteps of a simulation: Meep built with `--with-cuda` has a backend named `"cuda"` that takes them on an NVIDIA GPU, in the precision of the Meep build (see [GPU Acceleration](GPU_Acceleration.md)). Built with `--with-hip` for AMD GPUs, the backend is named `"hip"`. The reference backends `"mock"` and `"mock-probes"` take their timesteps with the CPU code and are meant for testing, and `"cpu"` means no backend. `meep.registered_backends()` returns the names of the backends that can be used in the process: a GPU backend only if its library is found and finds a GPU. The backend is chosen with the `backend` and `allow_cpu_fallback` parameters of the [`Simulation`](#the-simulation-class) constructor, or with environment variables, and attached when the fields are created. Afterwards, `sim.fields.backend_name()` returns its name, and `sim.fields.backend_stats` counts its work in the attributes `backend_steps` (timesteps taken by the backend), `fallback_steps` (timesteps taken on the CPU while the backend was attached), `downloads` (copies of the fields or DFT data from the backend to the CPU) and `uploads` (copies from the CPU to the backend).
 
 These environment variables control the backends:
 
@@ -4817,6 +4817,10 @@ The default of the `allow_cpu_fallback` parameter: `0` makes a timestep that the
 **`MEEP_BACKEND_END_SYNC`**
 —
 At the end of each `run`, Meep copies the fields and DFT data from the backend to the CPU, for code that reads the arrays directly. `0` skips this copy (Meep's own functions copy the data they read anyway); this is mainly useful for testing.
+
+**`MEEP_PRECISION`**
+—
+`single` or `double`: the precision of the fields, for Meep built in both precisions (`--with-precision=both`, as the Python wheels on PyPI), read when Python imports `meep` (see [Build From Source](Build_From_Source.md#floating-point-precision-of-the-fields-and-materials-arrays)). The default is double precision. The backends compute in this precision.
 
 **`MEEP_BACKEND_PATH`**
 —
