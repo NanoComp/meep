@@ -25,9 +25,8 @@
    written: first from the messages of chunk pairs within this process, which never leave the
    device, then from the messages received from other processes.  Messages to and from other
    processes go through pinned host buffers with the same operations, sizes and tags as
-   step_boundaries uses, so that (with "cuda") a process stepping on the GPU exchanges with one
-   stepping on the CPU in the same format; with "cuda-single" the values are floats.  Kernels
-   derived from earlier CUDA work. */
+   step_boundaries uses, so that a process stepping on the GPU exchanges with one stepping on the
+   CPU in the same format.  Kernels derived from earlier CUDA work. */
 
 #include <stdlib.h>
 #include <string.h>
@@ -45,32 +44,13 @@
 using namespace std;
 
 namespace meep {
-namespace MEEP_CUDA_NAMESPACE {
+namespace cuda {
 
 #ifdef HAVE_NCCL
 static void nccl_check(ncclResult_t r, const char *what) {
   if (r != ncclSuccess) meep::abort("NCCL error in %s: %s", what, ncclGetErrorString(r));
 }
 #endif
-
-/* MPI messages of device values (real): in the precision of the device, so that a process sends
-   half the bytes when real is float.  Every process uses the same backend, so the values sent and
-   received have the same type. */
-static void send_async(comms_manager &m, const real *buf, size_t n, int proc, int tag) {
-#ifdef MEEP_CUDA_SINGLE
-  m.send_float_async(buf, n, proc, tag);
-#else
-  m.send_real_async(buf, n, proc, tag);
-#endif
-}
-
-static void receive_async(comms_manager &m, real *buf, size_t n, int proc, int tag) {
-#ifdef MEEP_CUDA_SINGLE
-  m.receive_float_async(buf, n, proc, tag, [] {});
-#else
-  m.receive_real_async(buf, n, proc, tag, [] {});
-#endif
-}
 
 namespace {
 struct pending_write { // an incoming point, in the order the host writes it
@@ -595,7 +575,7 @@ void cuda_backend::step_boundaries(fields &f, field_type ft, time_sink sink) {
       receive_pending[ft] = false;
     }
     for (const message &m : b.receives)
-      receive_async(*manager, b.ihost.data() + m.offset, m.size, m.proc, m.tag);
+      manager->receive_real_async(b.ihost.data() + m.offset, m.size, m.proc, m.tag, [] {});
   }
   // (the messages within the process are written straight from the outgoing points, if they
   // can be: see build_boundary_plan)
@@ -606,7 +586,7 @@ void cuda_backend::step_boundaries(fields &f, field_type ft, time_sink sink) {
           "boundaries");
     check(cudaStreamSynchronize(stream), "boundaries");
     for (const message &m : b.sends)
-      send_async(*manager, b.ohost.data() + m.offset, m.size, m.proc, m.tag);
+      manager->send_real_async(b.ohost.data() + m.offset, m.size, m.proc, m.tag);
   }
   if (b.direct_local)
     launch_copy_segments(b.local_copy.batch, stream);
@@ -669,7 +649,7 @@ void cuda_backend::start_exchange(fields &f, field_type ft) {
     receive_pending[ft] = false;
   }
   for (const message &m : b.receives)
-    receive_async(*messages, b.ihost.data() + m.offset, m.size, m.proc, m.tag);
+    messages->receive_real_async(b.ihost.data() + m.offset, m.size, m.proc, m.tag, [] {});
   if (!b.sends.empty()) {
     check(cudaMemcpyAsync(b.ohost.data(), b.obuf.data(), b.send_total * sizeof(real),
                           cudaMemcpyDeviceToHost, xstream),
@@ -704,7 +684,7 @@ void cuda_backend::finish_remote(fields &f, field_type ft) {
   if (!b.sends.empty()) {
     check(cudaEventSynchronize(out_done), "boundaries");
     for (const message &m : b.sends)
-      send_async(*messages, b.ohost.data() + m.offset, m.size, m.proc, m.tag);
+      messages->send_real_async(b.ohost.data() + m.offset, m.size, m.proc, m.tag);
   }
   f.am_now_working_on(MpiOneTime);
   messages.reset(); // waits for all messages
@@ -721,5 +701,5 @@ void cuda_backend::finish_remote(fields &f, field_type ft) {
   f.finished_working();
 }
 
-} // namespace MEEP_CUDA_NAMESPACE
+} // namespace cuda
 } // namespace meep

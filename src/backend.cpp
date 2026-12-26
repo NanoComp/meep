@@ -57,9 +57,12 @@ void register_backend(const char *name, backend_factory make) { backend_registry
    MEEP_BACKEND_PATH and then from where it is installed, and it registers its backends if this
    process has a GPU for them.  A library from another build of Meep is refused, since it uses
    the internals of libmeep. */
+#ifndef MEEP_LIBRARY_SUFFIX // "_single" for libmeep_single (configure --with-precision=both)
+#define MEEP_LIBRARY_SUFFIX ""
+#endif
 static const char *backend_library(const string &name) {
-  if (name == "cuda" || name == "cuda-single") return "meep-cuda.so";
-  if (name == "hip" || name == "hip-single") return "meep-hip.so";
+  if (name == "cuda") return "meep-cuda" MEEP_LIBRARY_SUFFIX ".so";
+  if (name == "hip") return "meep-hip" MEEP_LIBRARY_SUFFIX ".so";
   return NULL;
 }
 
@@ -79,14 +82,14 @@ static bool load_backend_library(const string &name, string &error) {
     void *handle = dlopen(file.c_str(), RTLD_NOW | RTLD_LOCAL);
     if (!handle) {
       error = dlerror();
-      if (!strcmp(library, "meep-hip.so"))
+      if (name == "hip")
         error += " (the HIP backend needs the ROCm runtime it was built with on the library path, "
                  "e.g. /opt/rocm/lib)";
       return false;
     }
     typedef const char *(*init_function)(const char *);
     init_function init = (init_function)dlsym(handle, "meep_backend_library_init");
-    const char *why = init ? init(MEEP_BUILD_ID) : "not a Meep backend library";
+    const char *why = init ? init(MEEP_BACKEND_BUILD_ID) : "not a Meep backend library";
     if (why) {
       error = file + ": " + why;
       return false;

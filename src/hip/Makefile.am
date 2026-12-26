@@ -1,6 +1,6 @@
 # The HIP backend (configure --with-hip): the library meep-hip.so, the GPU backend of ../cuda
 # compiled with hipcc for AMD GPUs, which libmeep loads the first time a simulation asks for the
-# "hip" or "hip-single" backend (see src/backend.cpp).
+# "hip" backend (see src/backend.cpp).
 
 include $(top_srcdir)/src/cuda/sources.am
 vpath %.cu $(top_srcdir)/src/cuda
@@ -29,3 +29,19 @@ endif
 	  $(DEFS) $(AM_CPPFLAGS) $(CPPFLAGS) -c -o $@ $<
 
 $(meep_hip_la_OBJECTS): $(GPU_DEPS)
+
+if BOTH_PRECISIONS
+# configure --with-precision=both: meep-hip_single.so, for libmeep_single
+pkglib_LTLIBRARIES += meep-hip_single.la
+meep_hip_single_la_SOURCES =
+meep_hip_single_la_LIBADD = $(GPU_SINGLE_OBJS) ../libmeep_single.la $(HIP_LIBS)
+meep_hip_single_la_DEPENDENCIES = $(GPU_SINGLE_OBJS) ../libmeep_single.la
+meep_hip_single_la_LDFLAGS = $(meep_hip_la_LDFLAGS)
+meep_hip_single_la_LINK = $(meep_hip_la_LINK)
+endif
+single-%.lo: %.cu
+	$(GPU_V)HIP_PLATFORM=$(HIP_PLATFORM) $(LIBTOOL) --silent --tag=CXX --mode=compile $(GPU_COMPILE) \
+	  $(DEFS) -DMEEP_SINGLE=1 $(AM_CPPFLAGS) $(CPPFLAGS) -c -o $@ $<
+single-%.lo: %.cpp
+	$(AM_V_CXX)$(LTCXXCOMPILE) -DMEEP_SINGLE=1 -c -o $@ $<
+$(GPU_SINGLE_OBJS): $(GPU_DEPS)

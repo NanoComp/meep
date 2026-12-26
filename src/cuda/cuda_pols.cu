@@ -54,7 +54,7 @@
 using namespace std;
 
 namespace meep {
-namespace MEEP_CUDA_NAMESPACE {
+namespace cuda {
 
 /***************************************************************************************/
 /* kernels */
@@ -597,5 +597,5 @@ void cuda_backend::build_pol_plan(fields &f) {
   }
 }
 
-} // namespace MEEP_CUDA_NAMESPACE
+} // namespace cuda
 } // namespace meep
