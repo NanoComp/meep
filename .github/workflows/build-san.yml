@@ -22,6 +22,13 @@ jobs:
             sanitizer: "undefined"
             configure-options: "CC=clang CXX=clang++ LD=clang++"
             debug-options: "-gmlt"
+          # clang (rather than gcc) so that OpenMP uses LLVM's libomp, whose
+          # Archer tool tells TSan about OpenMP synchronization; libgomp is not
+          # TSan-aware and yields false positives at every parallel region.
+          - name-suffix: "TSAN"
+            sanitizer: "thread"
+            configure-options: "--with-openmp CC=clang CXX=clang++ LD=clang++"
+            debug-options: "-O1 -g1"
 
     steps:
     - name: Cache apt packages
@@ -40,7 +47,7 @@ jobs:
         sudo apt-get update -y
         sudo apt-get install -y autoconf automake clang libaec-dev libctl-dev \
           libfftw3-dev libharminv-dev libhdf5-dev \
-          libtool mpb mpb-dev ccache
+          libomp-dev libtool mpb mpb-dev ccache
         mkdir -p ~/apt-cache
         cp /var/cache/apt/archives/*.deb ~/apt-cache/ 2>/dev/null || true
 
@@ -58,6 +65,24 @@ jobs:
           ${{ matrix.configure-options }}
     - name: make
       run: make -j$(nproc)
+    - name: Set up ThreadSanitizer runtime
+      if: matrix.sanitizer == 'thread'
+      run: |
+        # TSan fails with "unexpected memory mapping" under the runner's
+        # default ASLR entropy.
+        sudo sysctl vm.mmap_rnd_bits=28
+        ARCHER=$(find /usr/lib/llvm-* /usr/lib/x86_64-linux-gnu -name 'libarcher.so*' 2>/dev/null | head -n 1)
+        if [ -z "${ARCHER}" ]; then
+          echo "::error::libarcher.so not found; TSan would report OpenMP false positives"
+          exit 1
+        fi
+        echo "OMP_TOOL_LIBRARIES=${ARCHER}" >> $GITHUB_ENV
+        # Without MPI, 'make check' runs the C++ tests without setting
+        # OMP_NUM_THREADS, in which case Meep uses a single thread.
+        echo "OMP_NUM_THREADS=2" >> $GITHUB_ENV
+        # verbose=1 logs whether Archer was loaded by the OpenMP runtime
+        echo "ARCHER_OPTIONS=verbose=1" >> $GITHUB_ENV
+        echo "TSAN_OPTIONS=second_deadlock_stack=1" >> $GITHUB_ENV
     - name: Run sanitizer
       run: make -j$(nproc) check
     - name: Archive test logs
