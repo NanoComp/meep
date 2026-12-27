@@ -2595,8 +2595,10 @@ class Simulation:
         """
         Loads simulation state.
 
-        This should called right after the Simulation object has been created
-        but before 'init_sim' is called.
+        This can be called right after the `Simulation` object has been created,
+        in which case the state is loaded when the simulation is initialized. It can
+        also be called on a simulation that has already been running, which then
+        continues from the time at which the state was dumped.
         """
         dump_dirname = self.get_load_dump_dirname(dirname, single_parallel_file)
         self.load_single_parallel_file = single_parallel_file
