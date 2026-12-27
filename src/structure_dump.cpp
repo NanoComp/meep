@@ -133,7 +133,7 @@ void structure::dump_chunk_layout(const char *filename) {
     size_t gv_origins_start = 0;
     file.write_chunk(1, &gv_origins_start, &sz, origins);
   }
-  file.create_data("gv_nums", 1, &sz);
+  file.create_data("gv_nums", 1, &sz, false /* append_data */, false /* single_precision */);
   if (am_master()) {
     size_t nums_start = 0;
     file.write_chunk(1, &nums_start, &sz, nums);
@@ -204,9 +204,10 @@ void structure::dump(const char *filename, bool single_parallel_file) {
     }
   }
 
+  // Integers are stored in double precision because single precision is exact only up to 2^24.
   size_t dims[3] = {(size_t)my_num_chunks, NUM_FIELD_COMPONENTS, 5};
   size_t start[3] = {0, 0, 0};
-  file.create_data("num_chi1inv", 3, dims);
+  file.create_data("num_chi1inv", 3, dims, false /* append_data */, false /* single_precision */);
   if (am_master() || !single_parallel_file) {
     file.write_chunk(3, start, dims, num_chi1inv.data());
   }
@@ -241,7 +242,7 @@ void structure::dump(const char *filename, bool single_parallel_file) {
   {
     // Write the number of susceptibilites
     size_t len = 2;
-    file.create_data("num_sus", 1, &len);
+    file.create_data("num_sus", 1, &len, false /* append_data */, false /* single_precision */);
     if (am_master() || !single_parallel_file) {
       size_t start = 0;
       size_t ntot = 2;
@@ -277,7 +278,7 @@ void structure::dump(const char *filename, bool single_parallel_file) {
   // Write num_sigmas data.
   {
     size_t ntot = num_chunks * 2;
-    file.create_data("num_sigmas", 1, &ntot);
+    file.create_data("num_sigmas", 1, &ntot, false /* append_data */, false /* single_precision */);
 
     for (int i = 0; i < num_chunks; ++i) {
       if (chunks[i]->is_mine()) {
@@ -342,7 +343,7 @@ void structure::dump(const char *filename, bool single_parallel_file) {
   // Write location (component and direction) data of non-null sigmas (sigma[c][d])
   {
     size_t len = (num_E_sigmas + num_H_sigmas) * 2;
-    file.create_data("sigma_cd", 1, &len);
+    file.create_data("sigma_cd", 1, &len, false /* append_data */, false /* single_precision */);
     size_t start = 0;
     for (int ft = 0; ft < 2; ++ft) {
       if (am_master() || !single_parallel_file) {
@@ -365,7 +366,8 @@ void structure::dump(const char *filename, bool single_parallel_file) {
           int d = sigma_cd[ft][j + 1];
           snprintf(dname, 20, "%c_%d_sigma_%d_%d", ft == 0 ? 'E' : 'H', i, c, d);
           size_t ntot = chunks[i]->gv.ntot() * num_sus[ft];
-          file.create_data(dname, 1, &ntot);
+          file.create_data(dname, 1, &ntot, false /* append_data */,
+                           sizeof(realnum) == sizeof(float) /* single_precision */);
           if (chunks[i]->is_mine()) {
             susceptibility *sus = chunks[i]->chiP[ft];
             size_t start = 0;
