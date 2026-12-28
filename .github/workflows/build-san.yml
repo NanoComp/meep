@@ -57,23 +57,10 @@ jobs:
       run: autoreconf -if
     - name: Set up ThreadSanitizer runtime
       if: matrix.sanitizer == 'thread'
-      run: |
-        # TSan fails with "unexpected memory mapping" (or a segfault) under the
-        # runner's default ASLR entropy. This must precede the build, which runs
-        # the instrumented sphere_quad program to generate src/sphere-quad.h.
-        sudo sysctl vm.mmap_rnd_bits=28
-        ARCHER=$(find /usr/lib/llvm-* /usr/lib/x86_64-linux-gnu -name 'libarcher.so*' 2>/dev/null | head -n 1)
-        if [ -z "${ARCHER}" ]; then
-          echo "::error::libarcher.so not found; TSan would report OpenMP false positives"
-          exit 1
-        fi
-        echo "OMP_TOOL_LIBRARIES=${ARCHER}" >> $GITHUB_ENV
-        # Without MPI, 'make check' runs the C++ tests without setting
-        # OMP_NUM_THREADS, in which case Meep uses a single thread.
-        echo "OMP_NUM_THREADS=2" >> $GITHUB_ENV
-        # verbose=1 logs whether Archer was loaded by the OpenMP runtime
-        echo "ARCHER_OPTIONS=verbose=1" >> $GITHUB_ENV
-        echo "TSAN_OPTIONS=second_deadlock_stack=1" >> $GITHUB_ENV
+      # TSan fails with "unexpected memory mapping" (or a segfault) under the
+      # runner's default ASLR entropy. This must precede the build, which runs
+      # the instrumented sphere_quad program to generate src/sphere-quad.h.
+      run: sudo sysctl vm.mmap_rnd_bits=28
     - name: configure
       run: |
         ./configure \
@@ -84,6 +71,26 @@ jobs:
           ${{ matrix.configure-options }}
     - name: make
       run: make -j$(nproc)
+    - name: Set up Archer for ThreadSanitizer
+      if: matrix.sanitizer == 'thread'
+      # Only for the tests: Archer is loaded into every OpenMP program, so it
+      # is not set up until after the build, and it must come from the same
+      # LLVM as clang (the runner has several LLVM versions installed).
+      run: |
+        LLVM_PREFIX=$(dirname "$(dirname "$(readlink -f "$(command -v clang)")")")
+        ARCHER="${LLVM_PERFIX}/lib/libarcher.so"
+        if [ ! -e "${ARCHER}" ]; then
+          echo "::error::${ARCHER} not found; TSan would report OpenMP false positives"
+          exit 1
+        fi
+        echo "Using ${ARCHER} for $(clang --version | head -n 1)"
+        echo "OMP_TOOL_LIBRARIES=${ARCHER}" >> $GITHUB_ENV
+        # Without MPI, 'make check' runs the C++ tests without setting
+        # OMP_NUM_THREADS, in which case Meep uses a single thread.
+        echo "OMP_NUM_THREADS=2" >> $GITHUB_ENV
+        # verbose=1 logs whether Archer was loaded by the OpenMP runtime
+        echo "ARCHER_OPTIONS=verbose=1" >> $GITHUB_ENV
+        echo "TSAN_OPTIONS=second_deadlock_stack=1" >> $GITHUB_ENV
     - name: Run sanitizer
       run: make -j$(nproc) check
     - name: Archive test logs
