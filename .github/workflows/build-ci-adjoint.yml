@@ -37,6 +37,7 @@ jobs:
       with:
         repository: NanoComp/libctl
         path: libctl-src
+        persist-credentials: false
 
     - name: Record libctl revision for the cache key
       id: libctl
@@ -49,12 +50,14 @@ jobs:
       with:
         repository: NanoComp/harminv
         path: harminv-src
+        persist-credentials: false
 
     - name: Checkout MPB repository
       uses: actions/checkout@v7
       with:
         repository: NanoComp/mpb
         path: mpb-src
+        persist-credentials: false
 
     - name: Cache dependency builds
       uses: actions/cache@v6
@@ -79,6 +82,8 @@ jobs:
 
     - name: Checkout Meep repository
       uses: actions/checkout@v7
+      with:
+        persist-credentials: false
 
     - name: Set up Python
       uses: actions/setup-python@v7

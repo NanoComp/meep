@@ -49,6 +49,8 @@ jobs:
 
     - name: Check out repository
       uses: actions/checkout@v7
+      with:
+        persist-credentials: false
     - name: Autoreconf
       run: autoreconf -if
     - name: configure

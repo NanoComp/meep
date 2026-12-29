@@ -87,6 +87,7 @@ jobs:
       uses: actions/checkout@v7
       with:
         path: meep-src
+        persist-credentials: false
 
     # Everything else in python/requirements.txt is installed above as a native
     # mingw package.  autograd is not packaged but is pure Python.  jax/jaxlib
@@ -116,12 +117,14 @@ jobs:
       with:
         repository: NanoComp/harminv
         path: harminv-src
+        persist-credentials: false
 
     - name: Checkout MPB repository
       uses: actions/checkout@v7
       with:
         repository: NanoComp/mpb
         path: mpb-src
+        persist-credentials: false
 
     - name: Record dependency revisions for the cache key
       id: deps

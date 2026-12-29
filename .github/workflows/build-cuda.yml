@@ -68,6 +68,8 @@ jobs:
 
     - name: Checkout Meep repository
       uses: actions/checkout@v7
+      with:
+        persist-credentials: false
 
     - name: Configure
       run: |
@@ -111,6 +113,8 @@ jobs:
 
     - name: Checkout Meep repository
       uses: actions/checkout@v7
+      with:
+        persist-credentials: false
 
     - name: Configure
       run: |
@@ -162,18 +166,21 @@ jobs:
       with:
         repository: NanoComp/libctl
         path: libctl-src
+        persist-credentials: false
 
     - name: Checkout harminv repository
       uses: actions/checkout@v7
       with:
         repository: NanoComp/harminv
         path: harminv-src
+        persist-credentials: false
 
     - name: Checkout MPB repository
       uses: actions/checkout@v7
       with:
         repository: NanoComp/mpb
         path: mpb-src
+        persist-credentials: false
 
     # Meep is built without Scheme, so it needs only libctlgeom from libctl and libmpb from MPB.
     # Building libctl from git still needs Guile: its gen-ctl-io (a Guile script) generates
@@ -191,6 +198,7 @@ jobs:
       uses: actions/checkout@v7
       with:
         path: meep
+        persist-credentials: false
 
     - name: Set up Python
       uses: actions/setup-python@v7
