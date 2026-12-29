@@ -33,7 +33,7 @@ jobs:
         sudo apt-get -y install autoconf automake libfftw3-dev liblapack-dev guile-3.0-dev libpng-dev libtool swig libhdf5-serial-dev ccache
 
     - name: Checkout libctl repository
-      uses: actions/checkout@v7
+      uses: actions/checkout@v7.0.1
       with:
         repository: NanoComp/libctl
         path: libctl-src
@@ -46,21 +46,21 @@ jobs:
       run: echo "sha=$(git -C libctl-src rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
     - name: Checkout harminv repository
-      uses: actions/checkout@v7
+      uses: actions/checkout@v7.0.1
       with:
         repository: NanoComp/harminv
         path: harminv-src
         persist-credentials: false
 
     - name: Checkout MPB repository
-      uses: actions/checkout@v7
+      uses: actions/checkout@v7.0.1
       with:
         repository: NanoComp/mpb
         path: mpb-src
         persist-credentials: false
 
     - name: Cache dependency builds
-      uses: actions/cache@v6
+      uses: actions/cache@v6.1.0
       id: deps-cache
       with:
         path: ~/local
@@ -81,12 +81,12 @@ jobs:
       run: cd mpb-src && sh autogen.sh --prefix=${HOME}/local --enable-shared LIBS=-ldl --with-libctl=${HOME}/local/share/libctl --with-hermitian-eps && make -j $(nproc) && make install
 
     - name: Checkout Meep repository
-      uses: actions/checkout@v7
+      uses: actions/checkout@v7.0.1
       with:
         persist-credentials: false
 
     - name: Set up Python
-      uses: actions/setup-python@v7
+      uses: actions/setup-python@v7.1.0
       with:
         python-version: '3.11'
 
@@ -97,7 +97,7 @@ jobs:
         echo "dir=$(pip cache dir)" >> $GITHUB_OUTPUT
 
     - name: pip cache
-      uses: actions/cache@v6
+      uses: actions/cache@v6.1.0
       id: cache
       with:
         path: ${{ steps.pip-cache.outputs.dir }}
@@ -123,7 +123,7 @@ jobs:
 
     - name: Archive Python test logs
       if: failure()
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@v7.0.2
       with:
         name: python-adjoint-tests-log
         path: ${{ github.workspace }}/python/test-suite.log

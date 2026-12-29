@@ -61,7 +61,7 @@ jobs:
         sudo apt-get -y install autoconf automake libfftw3-dev liblapack-dev guile-3.0-dev libpng-dev libtool swig ccache
 
     - name: Checkout libctl repository
-      uses: actions/checkout@v7
+      uses: actions/checkout@v7.0.1
       with:
         repository: NanoComp/libctl
         path: libctl-src
@@ -74,21 +74,21 @@ jobs:
       run: echo "sha=$(git -C libctl-src rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
     - name: Checkout harminv repository
-      uses: actions/checkout@v7
+      uses: actions/checkout@v7.0.1
       with:
         repository: NanoComp/harminv
         path: harminv-src
         persist-credentials: false
 
     - name: Checkout MPB repository
-      uses: actions/checkout@v7
+      uses: actions/checkout@v7.0.1
       with:
         repository: NanoComp/mpb
         path: mpb-src
         persist-credentials: false
 
     - name: Cache dependency builds
-      uses: actions/cache@v6
+      uses: actions/cache@v6.1.0
       id: deps-cache
       with:
         path: ~/local
@@ -136,12 +136,12 @@ jobs:
       run: sudo apt-get -y install libopenmpi-dev mpi-default-bin openmpi-bin libhdf5-openmpi-dev libaec-dev
 
     - name: Checkout Meep repository
-      uses: actions/checkout@v7
+      uses: actions/checkout@v7.0.1
       with:
         persist-credentials: false
 
     - name: Set up Python (version ${{ matrix.python-version }})
-      uses: actions/setup-python@v7
+      uses: actions/setup-python@v7.1.0
       with:
         python-version: ${{ matrix.python-version }}
 
@@ -152,7 +152,7 @@ jobs:
         echo "dir=$(pip cache dir)" >> $GITHUB_OUTPUT
 
     - name: pip cache
-      uses: actions/cache@v6
+      uses: actions/cache@v6.1.0
       id: cache
       with:
         path: ${{ steps.pip-cache.outputs.dir }}
@@ -210,28 +210,28 @@ jobs:
 
     - name: Archive C++ test logs (distcheck)
       if: ${{ failure() && matrix.use-distcheck }}
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@v7.0.2
       with:
         name: cpp-tests-${{ matrix.name }}-log
         path: ${{ github.workspace }}/build/meep-${{ env.MEEP_VERSION }}/_build/sub/tests/test-suite.log
 
     - name: Archive Python test logs (distcheck)
       if: ${{ failure() && matrix.use-distcheck }}
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@v7.0.2
       with:
         name: python-tests-${{ matrix.name }}-log
         path: ${{ github.workspace }}/build/meep-${{ env.MEEP_VERSION }}/_build/sub/python/test-suite.log
 
     - name: Archive C++ test logs (make check)
       if: ${{ failure() && !matrix.use-distcheck }}
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@v7.0.2
       with:
         name: cpp-tests-${{ matrix.name }}-log
         path: ${{ github.workspace }}/tests/test-suite.log
 
     - name: Archive Python test logs (make check)
       if: ${{ failure() && !matrix.use-distcheck }}
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@v7.0.2
       with:
         name: python-tests-${{ matrix.name }}-log
         path: ${{ github.workspace }}/python/test-suite.log

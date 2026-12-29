@@ -67,7 +67,7 @@ jobs:
         sudo apt-get -y install libnccl-dev || echo "::warning::NCCL could not be installed; building without it"
 
     - name: Checkout Meep repository
-      uses: actions/checkout@v7
+      uses: actions/checkout@v7.0.1
       with:
         persist-credentials: false
 
@@ -112,7 +112,7 @@ jobs:
         sudo apt-get -y install hipcc hip-dev hip-runtime-amd rocm-device-libs rccl-dev
 
     - name: Checkout Meep repository
-      uses: actions/checkout@v7
+      uses: actions/checkout@v7.0.1
       with:
         persist-credentials: false
 
@@ -162,21 +162,21 @@ jobs:
         echo "/usr/local/cuda-12.8/bin" >> "$GITHUB_PATH"
 
     - name: Checkout libctl repository
-      uses: actions/checkout@v7
+      uses: actions/checkout@v7.0.1
       with:
         repository: NanoComp/libctl
         path: libctl-src
         persist-credentials: false
 
     - name: Checkout harminv repository
-      uses: actions/checkout@v7
+      uses: actions/checkout@v7.0.1
       with:
         repository: NanoComp/harminv
         path: harminv-src
         persist-credentials: false
 
     - name: Checkout MPB repository
-      uses: actions/checkout@v7
+      uses: actions/checkout@v7.0.1
       with:
         repository: NanoComp/mpb
         path: mpb-src
@@ -195,13 +195,13 @@ jobs:
           --without-libctl --with-hermitian-eps && make -j "$(nproc)" && make install)
 
     - name: Checkout Meep repository
-      uses: actions/checkout@v7
+      uses: actions/checkout@v7.0.1
       with:
         path: meep
         persist-credentials: false
 
     - name: Set up Python
-      uses: actions/setup-python@v7
+      uses: actions/setup-python@v7.1.0
       with:
         python-version: '3.11'
 
@@ -242,7 +242,7 @@ jobs:
 
     - name: Archive test logs
       if: failure()
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@v7.0.2
       with:
         name: gpu-tests-logs
         path: |
