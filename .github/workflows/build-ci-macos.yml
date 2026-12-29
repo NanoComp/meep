@@ -11,6 +11,9 @@ on:
 # Mirrors the serial double-precision Linux job, same dependency revisions and
 # configure flags, so a difference points at the architecture, not the build.
 
+permissions:
+  contents: read
+
 jobs:
   build:
     name: "apple silicon (macos arm64)"

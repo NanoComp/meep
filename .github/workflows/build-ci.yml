@@ -7,6 +7,9 @@ on:
     - cron: 0 2 * * * # run at 2 AM UTC
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     name: "${{ matrix.name }}"

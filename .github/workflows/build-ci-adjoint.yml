@@ -7,6 +7,9 @@ on:
     - cron: 0 22 * * 0 # run at 10 PM UTC every Sunday
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     name: "serial double-precision adjoint tests"

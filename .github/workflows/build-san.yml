@@ -5,6 +5,9 @@ on:
     - cron:  "24 10 * * *"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     name: "Test C++ with ${{ matrix.name-suffix }}"

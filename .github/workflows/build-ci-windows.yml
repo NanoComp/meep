@@ -37,6 +37,9 @@ env:
   # a matching h5py; set to empty to drop the pin.
   MSYS2_PINS: hdf5-2.2.0-2 python-h5py-3.16.0-2
 
+permissions:
+  contents: read
+
 jobs:
   build:
     name: "native windows (mingw-w64 UCRT64)"
