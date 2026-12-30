@@ -140,6 +140,45 @@ void structure::dump_chunk_layout(const char *filename) {
   }
   delete[] origins;
   delete[] nums;
+
+  // Data that is dumped to a single file is ordered by process, so it can only be loaded again
+  // if every chunk belongs to the same process as before.
+  size_t num_owners = num_chunks, one = 1, start = 0;
+  std::vector<size_t> owners(num_chunks);
+  for (int i = 0; i < num_chunks; ++i)
+    owners[i] = chunks[i]->n_proc();
+  file.create_data("gv_owners", 1, &num_owners, false /* append_data */,
+                   false /* single_precision */);
+  if (am_master()) file.write_chunk(1, &start, &num_owners, owners.data());
+  size_t num_processes = count_processors();
+  file.create_data("num_processes", 1, &one, false /* append_data */, false /* single_precision */);
+  if (am_master()) file.write_chunk(1, &start, &one, &num_processes);
+}
+
+// Read n integers from a 1d dataset of a file that is shared by all processes.
+static std::vector<size_t> read_sizes(h5file &file, const char *dataname, size_t n) {
+  int rank;
+  size_t dims, start = 0;
+  file.read_size(dataname, &rank, &dims, 1);
+  if (rank != 1 || dims != n) meep::abort("chunk mismatch in structure::load");
+  std::vector<size_t> data(n);
+  if (am_master()) file.read_chunk(1, &start, &n, data.data());
+  file.prevent_deadlock();
+  broadcast(0, data.data(), n);
+  return data;
+}
+
+// The owners of the chunks in a dumped chunk layout.  They are the processes that owned the
+// chunks when the layout was dumped, unless the number of processes has changed or the file is
+// from an older version of Meep, which did not store them.
+static std::vector<size_t> read_chunk_owners(h5file &file, int num_chunks) {
+  if (file.dataset_exists("gv_owners") && file.dataset_exists("num_processes") &&
+      read_sizes(file, "num_processes", 1)[0] == size_t(count_processors()))
+    return read_sizes(file, "gv_owners", num_chunks);
+  std::vector<size_t> owners(num_chunks);
+  for (int i = 0; i < num_chunks; ++i)
+    owners[i] = i * count_processors() / num_chunks;
+  return owners;
 }
 
 void structure::dump(const char *filename, bool single_parallel_file) {
@@ -590,6 +629,8 @@ void structure::load_chunk_layout(const char *filename, boundary_region &br) {
   file.prevent_deadlock();
   broadcast(0, nums, sz);
 
+  std::vector<size_t> owners = read_chunk_owners(file, num_chunks);
+
   std::vector<grid_volume> gvs;
   std::vector<int> ids;
   // Populate a vector with the new grid_volumes
@@ -603,7 +644,7 @@ void structure::load_chunk_layout(const char *filename, boundary_region &br) {
     }
     new_gv.set_origin(new_origin);
     gvs.push_back(new_gv);
-    ids.push_back(i * count_processors() / num_chunks);
+    ids.push_back(owners[i]);
   }
 
   load_chunk_layout(gvs, ids, br);
