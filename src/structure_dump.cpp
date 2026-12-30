@@ -784,6 +784,9 @@ void structure::load(const char *filename, bool single_parallel_file) {
     for (int i = 0; i < num_chunks; ++i) {
       if (num_sigmas[ft][i] != 0) { nsig[ft] = num_sigmas[ft][i]; }
     }
+    // In a sharded dump, num_sigmas only has the chunks of this process, which may have none,
+    // whereas sigma_cd is the same in every file.
+    nsig[ft] = max_to_all(int(nsig[ft]));
   }
 
   std::vector<size_t> sigma_cd[2];
