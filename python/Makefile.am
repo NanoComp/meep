@@ -143,8 +143,9 @@ TEST_DATA_FILES =                                           \
     $(TEST_DIR)/data/tutorial-te-eigenvectors.h5            \
     $(TEST_DIR)/data/tutorial-tot.rpwr.k16.b08.te.h5
 
-# only the *.py examples are distributed: the notebooks (*.ipynb) and
-# media/ are omitted to keep the tarball small
+# only the *.py examples are distributed: the adjoint-solver notebooks
+# (adjoint_optimization/*.ipynb) and media/ are omitted to keep the
+# tarball small
 EXAMPLES =                                                            \
     $(EXAMPLE_DIR)/3rd-harm-1d.py                                     \
     $(EXAMPLE_DIR)/absorbed_power_density.py                          \
