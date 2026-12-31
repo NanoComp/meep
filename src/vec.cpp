@@ -47,6 +47,18 @@ void grid_volume::set_origin(direction d, int o) {
 
 void grid_volume::set_origin(const vec &o) { set_origin(round_vec(o)); }
 
+/* Shift by s rounded to a whole number of pixels.  icenter()-io must stay even
+   for the Yee lattice to be preserved (see icenter()), and code such as
+   fields::vec2diel_floor assumes the Centered grid sits at odd coordinates.
+   Rounding origin+s to the nearest half pixel instead would leave io odd
+   whenever s is not a multiple of the grid spacing (e.g. a sub-pixel
+   geometry_center), silently swapping the sublattices. */
+void grid_volume::shift_origin(const vec &s) {
+  ivec is(dim);
+  LOOP_OVER_DIRECTIONS(dim, d) { is.set_direction(d, 2 * my_round(s.in_direction(d) * a)); }
+  shift_origin(is);
+}
+
 const char *dimension_name(ndim dim) {
   switch (dim) {
     case D1: return "1D";
