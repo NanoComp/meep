@@ -2223,7 +2223,6 @@ class TestModeSolver(ApproxComparisonTestCase):
 
         ms = make_solver()
         expected_freqs = solve(ms)
-        expected_results = postprocess(ms)
 
         for interfere in (run_simulation, create_triangular_solver):
             with self.subTest(interfere=interfere.__name__, when="before creation"):
@@ -2238,6 +2237,9 @@ class TestModeSolver(ApproxComparisonTestCase):
             with self.subTest(interfere=interfere.__name__, when="after run"):
                 ms = make_solver()
                 solve(ms)
+                # Compare with the results of the same solver, because the eigenvectors
+                # of two solvers only agree within the tolerance of the eigensolver.
+                expected_results = postprocess(ms)
                 interfere()
                 np.testing.assert_allclose(
                     postprocess(ms), expected_results, atol=1e-10
