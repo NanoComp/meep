@@ -204,6 +204,46 @@ class TestLoadDump(ApproxComparisonTestCase):
     def test_load_dump_chunk_layout_sim_2d(self):
         self._load_dump_structure(2, chunk_sim=True)
 
+    # The dispersive material is in one corner, so with more than one process
+    # some of them have no chunk that contains it.
+    def test_load_dump_structure_sharded_dispersive_corner(self):
+        common = dict(
+            resolution=20,
+            cell_size=mp.Vector3(4, 4),
+            boundary_layers=[mp.PML(0.5)],
+            sources=[
+                mp.Source(
+                    mp.GaussianSource(1, fwidth=0.5),
+                    component=mp.Ez,
+                    center=mp.Vector3(-0.5, -0.5),
+                )
+            ],
+        )
+        material = mp.Medium(
+            epsilon=2,
+            E_susceptibilities=[
+                mp.LorentzianSusceptibility(frequency=1.1, gamma=1e-2, sigma=0.5)
+            ],
+        )
+        block = mp.Block(
+            center=mp.Vector3(-1.1, -1.1), size=mp.Vector3(0.6, 0.6), material=material
+        )
+        dump_dirname = os.path.join(self.temp_dir, "test_sharded_dispersive_corner")
+
+        def run(sim):
+            sim.run(until=20)
+            return sim.get_array(component=mp.Ez, center=block.center, size=block.size)
+
+        sim1 = mp.Simulation(geometry=[block], **common)
+        sim1.init_sim()
+        sim1.dump(dump_dirname, dump_fields=False, single_parallel_file=False)
+        expected = run(sim1)
+        self.assertGreater(np.max(np.abs(expected)), 0)
+
+        sim2 = mp.Simulation(**common)
+        sim2.load(dump_dirname, load_fields=False, single_parallel_file=False)
+        self.assertClose(expected, run(sim2), epsilon=1e-6)
+
     def test_load_dump_structure_3d(self):
         self._load_dump_structure(3)
 
