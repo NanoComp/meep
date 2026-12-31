@@ -86,31 +86,43 @@ void check_unequal_layout(const fields &f1, const fields &f2) {
     meep::abort("fields::equal_layout did not return expected result");
 }
 
-int test_cyl_metal_mirror(double eps(const vec &)) {
+// With mirror symmetry, Meep adds a layer of pixels at the low end of a cell with an odd number of
+// pixels, so it is equivalent to this cell without symmetry.
+static grid_volume pad_odd(const grid_volume &gv, direction d) {
+  grid_volume padded(gv);
+  if (gv.num_direction(d) & 1) {
+    padded.set_num_direction(d, gv.num_direction(d) + 1);
+    padded.shift_origin(d, -2);
+  }
+  return padded;
+}
+
+int test_cyl_metal_mirror(double eps(const vec &), int nz) {
   master_printf("Testing Z mirror symmetry in Cylindrical...\n");
   double a = 8.0;
   double ttot = 3.0;
 
-  const grid_volume gv = volcyl(1.0, 1.0, a);
+  const grid_volume gv = volcyl(1.0, nz / a, a);
+  const double z0 = gv[gv.icenter()].z(); // the mirror plane
   the_center = gv.center();
   const symmetry S = mirror(Z, gv);
   structure s(gv, eps, no_pml(), S);
-  structure s1(gv, eps);
+  structure s1(pad_odd(gv, Z), eps);
 
   fields f1(&s1);
-  f1.add_point_source(Er, 0.7, 2.5, 0.0, 4.0, veccyl(0.5, 0.5));
-  f1.add_point_source(Ep, 0.8, 0.6, 0.0, 4.0, veccyl(0.401, 0.5));
+  f1.add_point_source(Er, 0.7, 2.5, 0.0, 4.0, veccyl(0.5, z0));
+  f1.add_point_source(Ep, 0.8, 0.6, 0.0, 4.0, veccyl(0.401, z0));
   fields f(&s);
-  f.add_point_source(Er, 0.7, 2.5, 0.0, 4.0, veccyl(0.5, 0.5));
-  f.add_point_source(Ep, 0.8, 0.6, 0.0, 4.0, veccyl(0.401, 0.5));
+  f.add_point_source(Er, 0.7, 2.5, 0.0, 4.0, veccyl(0.5, z0));
+  f.add_point_source(Ep, 0.8, 0.6, 0.0, 4.0, veccyl(0.401, z0));
   check_unequal_layout(f, f1);
   double field_energy_check_time = 1.0;
   while (f.round_time() < ttot) {
     f.step();
     f1.step();
-    if (!compare_point(f, f1, veccyl(0.01, 0.5))) return 0;
-    if (!compare_point(f, f1, veccyl(0.21, 0.5))) return 0;
-    if (!compare_point(f, f1, veccyl(0.501, 0.5))) return 0;
+    if (!compare_point(f, f1, veccyl(0.01, z0))) return 0;
+    if (!compare_point(f, f1, veccyl(0.21, z0))) return 0;
+    if (!compare_point(f, f1, veccyl(0.501, z0))) return 0;
     if (!compare_point(f, f1, veccyl(0.33, 0.46))) return 0;
     if (!compare_point(f, f1, veccyl(0.2, 0.2))) return 0;
     if (f.round_time() >= field_energy_check_time) {
@@ -127,33 +139,34 @@ int test_cyl_metal_mirror(double eps(const vec &)) {
   return 1;
 }
 
-int test_cyl_metal_mirror_nonlinear(double eps(const vec &)) {
+int test_cyl_metal_mirror_nonlinear(double eps(const vec &), int nz) {
   master_printf("Testing Z mirror symmetry in Cylindrical...\n");
   double a = 16.0;
   double ttot = 3.0;
 
-  const grid_volume gv = volcyl(1.0, 1.0, a);
+  const grid_volume gv = volcyl(1.0, nz / a, a);
+  const double z0 = gv[gv.icenter()].z(); // the mirror plane
   the_center = gv.center();
   const symmetry S = mirror(Z, gv);
   structure s(gv, eps, no_pml(), S);
-  structure s1(gv, eps);
+  structure s1(pad_odd(gv, Z), eps);
   s.set_chi3(one);
   s1.set_chi3(one);
 
   fields f1(&s1);
-  f1.add_point_source(Er, 0.7, 2.5, 0.0, 4.0, veccyl(0.5, 0.5));
-  // f1.add_point_source(Ep, 0.8, 0.6, 0.0, 4.0, veccyl(0.401,0.5));
+  f1.add_point_source(Er, 0.7, 2.5, 0.0, 4.0, veccyl(0.5, z0));
+  // f1.add_point_source(Ep, 0.8, 0.6, 0.0, 4.0, veccyl(0.401,z0));
   fields f(&s);
-  f.add_point_source(Er, 0.7, 2.5, 0.0, 4.0, veccyl(0.5, 0.5));
-  // f.add_point_source(Ep, 0.8, 0.6, 0.0, 4.0, veccyl(0.401,0.5));
+  f.add_point_source(Er, 0.7, 2.5, 0.0, 4.0, veccyl(0.5, z0));
+  // f.add_point_source(Ep, 0.8, 0.6, 0.0, 4.0, veccyl(0.401,z0));
   check_unequal_layout(f, f1);
   double field_energy_check_time = 1.0;
   while (f.round_time() < ttot) {
     f.step();
     f1.step();
-    if (!compare_point(f, f1, veccyl(0.01, 0.5))) return 0;
-    if (!compare_point(f, f1, veccyl(0.21, 0.5))) return 0;
-    if (!compare_point(f, f1, veccyl(0.501, 0.5))) return 0;
+    if (!compare_point(f, f1, veccyl(0.01, z0))) return 0;
+    if (!compare_point(f, f1, veccyl(0.21, z0))) return 0;
+    if (!compare_point(f, f1, veccyl(0.501, z0))) return 0;
     if (!compare_point(f, f1, veccyl(0.33, 0.46))) return 0;
     if (!compare_point(f, f1, veccyl(0.2, 0.2))) return 0;
     if (f.round_time() >= field_energy_check_time) {
@@ -168,6 +181,38 @@ int test_cyl_metal_mirror_nonlinear(double eps(const vec &)) {
     }
   }
   return 1;
+}
+
+int test_ymirror_integrals(double eps(const vec &), int ny, bool periodic) {
+  master_printf("Testing energy and flux with Y mirror symmetry, %d pixels, %s...\n", ny,
+                periodic ? "periodic" : "metallic");
+  const double a = 10.0;
+  const grid_volume gv = vol2d(1.0, ny / a, a);
+  const double y0 = gv[gv.icenter()].y(); // the mirror plane
+  the_center = gv[gv.icenter()];
+  // The period stays the same with an odd number of pixels.
+  const grid_volume gv1 = periodic ? gv : pad_odd(gv, Y);
+  structure s(gv, eps, no_pml(), mirror(Y, gv));
+  structure s1(gv1, eps);
+  fields f(&s), f1(&s1);
+  if (periodic) {
+    f.use_bloch(Y, 0.0);
+    f1.use_bloch(Y, 0.0);
+  }
+  f.add_point_source(Ex, 0.7, 2.5, 0.0, 4.0, vec(0.55, y0));
+  f1.add_point_source(Ex, 0.7, 2.5, 0.0, 4.0, vec(0.55, y0));
+  while (f.round_time() < 3.0) {
+    f.step();
+    f1.step();
+  }
+  const double y1 = gv1.boundary_location(High, Y);
+  const volume lower(vec(0.0, 2 * y0 - y1), vec(1.0, y0)), upper(vec(0.0, y0), vec(1.0, y1));
+  const double upper_energy = f1.field_energy_in_box(upper);
+  if (!compare(f.field_energy_in_box(upper), upper_energy, "energy in upper half")) return 0;
+  if (!compare(f.field_energy_in_box(lower), upper_energy, "energy in lower half")) return 0;
+  if (!compare(f.field_energy(), f1.field_energy(), "total energy")) return 0;
+  const volume line(vec(0.8, 2 * y0 - y1), vec(0.8, y1));
+  return compare(f.flux_in_box(X, line), f1.flux_in_box(X, line), "flux");
 }
 
 int test_1d_periodic_mirror(double eps(const vec &)) {
@@ -1023,10 +1068,13 @@ int main(int argc, char **argv) {
 
   if (!test_1d_periodic_mirror(one)) meep::abort("error in test_1d_periodic_mirror vacuum\n");
 
-  // disable for parallel runs due to a bug in splitting cylindrical cell
-  // with z-mirror symmetry into multiple chunks
-  if ((count_processors() == 1) && !test_cyl_metal_mirror(one))
-    meep::abort("error in test_cyl_metal_mirror vacuum\n");
+  for (int nz = 8; nz <= 11; ++nz)
+    if (!test_cyl_metal_mirror(one, nz))
+      meep::abort("error in test_cyl_metal_mirror vacuum, nz = %d\n", nz);
+  for (int ny = 16; ny <= 19; ++ny)
+    for (int periodic = 0; periodic < 2; ++periodic)
+      if (!test_ymirror_integrals(one, ny, periodic))
+        meep::abort("error in test_ymirror_integrals vacuum, ny = %d\n", ny);
 
   if (!test_yperiodic_ymirror(one)) meep::abort("error in test_yperiodic_ymirror vacuum\n");
   if (!test_yperiodic_ymirror(rods_2d)) meep::abort("error in test_yperiodic_ymirror rods2d\n");
@@ -1094,10 +1142,9 @@ int main(int argc, char **argv) {
       meep::abort("error in 3D nonlinear vacuum\n");
   }
 
-  // disable for parallel runs due to a bug in splitting cylindrical cell
-  // with z-mirror symmetry into multiple chunks
-  if ((count_processors() == 1) && (!test_cyl_metal_mirror_nonlinear(one)))
-    meep::abort("error in test_cyl_metal_mirror nonlinear vacuum\n");
+  for (int nz = 16; nz <= 19; ++nz)
+    if (!test_cyl_metal_mirror_nonlinear(one, nz))
+      meep::abort("error in test_cyl_metal_mirror nonlinear vacuum, nz = %d\n", nz);
 
   if (!exact_metal_rot4z_nonlinear(one))
     meep::abort("error in exact_metal_rot4z nonlinear vacuum\n");

@@ -295,6 +295,23 @@ void compute_boundary_weights(grid_volume gv, const volume &where, ivec &is, ive
   }
 }
 
+/* user_volume, including the layer of pixels that structure::choose_chunkdivision adds at the low
+   end of a direction with mirror symmetry if the number of pixels is odd.  With periodic
+   boundaries, this layer is only another copy of pixels at the high end, so it is not part of the
+   cell. */
+grid_volume fields::padded_user_volume() const {
+  grid_volume cell(user_volume);
+  const auto reduced = symmetry_reduced_axes(gv.dim, S);
+  LOOP_OVER_DIRECTIONS(gv.dim, d) {
+    if (d != R && reduced[d] && (user_volume.num_direction(d) & 1) &&
+        boundaries[High][d] != Periodic) {
+      cell.set_num_direction(d, user_volume.num_direction(d) + 1);
+      cell.shift_origin(d, -2);
+    }
+  }
+  return cell;
+}
+
 /* Generic function for computing loops within the chunks, often
    integral-like things, over a grid_volume WHERE.  The job of this
    function is to call CHUNKLOOP() for each chunk that intersects
@@ -358,14 +375,16 @@ void fields::loop_in_chunks(field_chunkloop chunkloop, void *chunkloop_data, con
   vec s0(gv.dim), e0(gv.dim), s1(gv.dim), e1(gv.dim);
   compute_boundary_weights(gv, where, is, ie, snap_empty_dimensions, s0, e0, s1, e1);
 
+  const grid_volume cell = padded_user_volume();
+
   int original_vol = 1;
   LOOP_OVER_DIRECTIONS(gv.dim, d) {
     if (boundaries[High][d] == Periodic && boundaries[Low][d] == Periodic) {
       original_vol *= (ie.in_direction(d) - is.in_direction(d)) / 2 + 1;
     }
     else {
-      int vol_size_d = (min(user_volume.big_owned_corner(cgrid), ie).in_direction(d) -
-                        max(user_volume.little_owned_corner(cgrid), is).in_direction(d)) /
+      int vol_size_d = (min(cell.big_owned_corner(cgrid), ie).in_direction(d) -
+                        max(cell.little_owned_corner(cgrid), is).in_direction(d)) /
                            2 +
                        1;
       original_vol *= (vol_size_d > 0 ? vol_size_d : 0);
@@ -421,7 +440,7 @@ void fields::loop_in_chunks(field_chunkloop chunkloop, void *chunkloop_data, con
         grid_volume gvu(chunks[i]->gv);
         ivec _iscoS(S.transform(gvu.little_owned_corner(cS), sn));
         ivec _iecoS(S.transform(gvu.big_owned_corner(cS), sn));
-        ivec iscoS(max(user_volume.little_owned_corner(cgrid), min(_iscoS, _iecoS))),
+        ivec iscoS(max(cell.little_owned_corner(cgrid), min(_iscoS, _iecoS))),
             iecoS(max(_iscoS, _iecoS)); // fix ordering due to to transform
 
         // The upper half owns the extra grid plane at the symmetry boundary.
