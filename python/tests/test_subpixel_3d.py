@@ -1,4 +1,4 @@
-"""Regression coverage for MaterialGrid subpixel smoothing in 3d.
+"""Regression coverage for subpixel smoothing in 3d.
 
 Every adjoint test upstream runs in 2d or cylindrical coordinates, which left two
 3d-only defects unnoticed:
@@ -65,6 +65,57 @@ def _epsilon(dim, do_averaging, n1, n2, resolution=20, n=20):
             size=mp.Vector3(extent, extent, 0 if dim == 2 else extent),
         )
     )
+
+
+class TestMirrorSubpixel(unittest.TestCase):
+    @staticmethod
+    def prism_simulation(normal, phase, half_width=0.18):
+        # Rotate the local y axis onto the selected mirror normal.
+        def point(x, y, z=0):
+            return mp.Vector3(*np.roll((x, y, z), normal - mp.Y))
+
+        tips = [(0.21, 0), (0, half_width), (-0.21, 0), (0, -half_width)]
+        prism = mp.Prism(
+            vertices=[point(x, y, -0.3) for x, y in tips],
+            axis=point(0, 0, 1),
+            height=0.6,
+            material=mp.Medium(index=3.48),
+        )
+        sim = mp.Simulation(
+            cell_size=mp.Vector3(1, 1, 1),
+            resolution=20,
+            geometry=[prism],
+            symmetries=[mp.Mirror(normal, phase=phase)],
+            eps_averaging=True,
+            subpixel_maxeval=500,
+        )
+        sim.init_sim()
+        return sim, point
+
+    def test_prism_tip_on_mirror_plane(self):
+        # At the tip either sloping face can supply the smoothing normal.
+        # Both normal-tangential entries must vanish there (#3222).
+        fields = (mp.Ex, mp.Ey, mp.Ez)
+        for normal, tangent in ((mp.X, mp.Z), (mp.Y, mp.X), (mp.Z, mp.Y)):
+            for phase in (-1, 1):
+                with self.subTest(normal=normal, phase=phase):
+                    sim, point = self.prism_simulation(normal, phase)
+                    inv = sim.structure.get_chi1inv
+                    # Each row stores the same voxel at its own Yee offset.
+                    et, en = fields[tangent], fields[normal]
+                    self.assertAlmostEqual(inv(et, normal, mp.vec(*point(0.225, 0))), 0)
+                    self.assertAlmostEqual(
+                        inv(en, tangent, mp.vec(*point(0.2, 0.025))), 0
+                    )
+                    off_plane = inv(et, normal, mp.vec(*point(0.175, 0.05)))
+                    self.assertGreater(abs(off_plane), 0.01)
+
+    def test_coupling_only_on_mirror_plane(self):
+        # A prism narrower than one pixel only overlaps the y=0 row.
+        # After enforcing parity neither off-diagonal array is needed.
+        sim, _ = self.prism_simulation(mp.Y, -1, half_width=0.018)
+        self.assertFalse(sim.structure.has_chi(mp.Ex, mp.Y))
+        self.assertFalse(sim.structure.has_chi(mp.Ey, mp.X))
 
 
 class TestSubpixelKernelNormalization(unittest.TestCase):
