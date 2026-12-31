@@ -4884,7 +4884,9 @@ class Simulation:
 
     def change_k_point(self, k):
         """
-        Change the `k_point` (the Bloch periodicity).
+        Change the `k_point` (the Bloch periodicity). The fields and the time are kept, so you
+        may want to call `restart_fields` afterwards. If the simulation used real fields and
+        the new `k_point` requires complex fields, their imaginary part is zero initially.
         """
         self.k_point = k
 
@@ -4893,30 +4895,30 @@ class Simulation:
                 not self.k_point or self.k_point == mp.Vector3()
             )
 
-            if needs_complex_fields and self.fields.is_real:
+            if self.special_kz and needs_complex_fields and self.fields.is_real:
+                # the z component of k can only be set when the fields are created
                 self.fields = None
                 self._is_initialized = False
                 self.init_sim()
-            else:
-                if self.k_point:
-                    self.fields.use_bloch(
-                        py_v3_to_vec(self.dimensions, self.k_point, self.is_cylindrical)
-                    )
+            elif self.k_point:
+                self.fields.use_bloch(
+                    py_v3_to_vec(self.dimensions, self.k_point, self.is_cylindrical)
+                )
 
     def change_m(self, m: float) -> None:
-        """Changes the simulation's `m` number (the angular ϕ dependence)."""
+        """
+        Changes the simulation's `m` number (the angular ϕ dependence). The fields and the
+        time are kept, so you may want to call `restart_fields` afterwards. The simulation
+        switches between real and complex fields if necessary: the imaginary part is zero
+        after a switch to complex fields, and is lost after a switch to real fields. DFT
+        monitors that extend to $r = 0$ should be added after this function is called.
+        """
         self.m = m
 
-        if self.fields:
-            needs_complex_fields = not (not self.m or self.m == 0)
-
-            if needs_complex_fields and self.fields.is_real:
-                self.fields = None
-                self._is_initialized = False
-                self.init_sim()
-            else:
-                if self.m is not None:
-                    self.fields.change_m(m)
+        if self.fields and self.is_cylindrical and m is not None:
+            self.fields.change_m(m)
+            if self.using_real_fields():
+                self.fields.use_real_fields()
 
     def change_sources(self, new_sources):
         """

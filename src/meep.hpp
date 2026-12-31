@@ -167,6 +167,12 @@ public:
     (void)data;
     return 0;
   }
+  /* Copy the state that two internal data of this susceptibility have in common, e.g. only the
+     real parts if one of them is for real fields and the other one is for complex fields. */
+  virtual void copy_common_internal_data(const void *from, void *to) const {
+    (void)from;
+    (void)to;
+  }
 
   /* The following methods are used in boundaries.cpp to set up any
      extra communications that may be necessary at chunk boundaries
@@ -264,6 +270,7 @@ public:
   virtual void init_internal_data(realnum *W[NUM_FIELD_COMPONENTS][2], realnum dt,
                                   const grid_volume &gv, void *data) const;
   virtual void *copy_internal_data(void *data) const;
+  virtual void copy_common_internal_data(const void *from, void *to) const;
 
   virtual int num_cinternal_notowned_needed(component c, void *P_internal_data) const;
   virtual realnum *cinternal_notowned_ptr(int inotowned, component c, int cmp, int n,
@@ -315,6 +322,7 @@ public:
   virtual void init_internal_data(realnum *W[NUM_FIELD_COMPONENTS][2], realnum dt,
                                   const grid_volume &gv, void *data) const;
   virtual void *copy_internal_data(void *data) const;
+  virtual void copy_common_internal_data(const void *from, void *to) const;
 
   virtual bool needs_P(component c, int cmp, realnum *W[NUM_FIELD_COMPONENTS][2]) const;
   virtual void update_P(realnum *W[NUM_FIELD_COMPONENTS][2],
@@ -371,6 +379,7 @@ public:
   virtual void init_internal_data(realnum *W[NUM_FIELD_COMPONENTS][2], realnum dt,
                                   const grid_volume &gv, void *data) const;
   virtual void *copy_internal_data(void *data) const;
+  virtual void copy_common_internal_data(const void *from, void *to) const;
   virtual void delete_internal_data(void *data) const;
 
   virtual int num_cinternal_notowned_needed(component c, void *P_internal_data) const;
@@ -1566,7 +1575,7 @@ public:
   fields_chunk(const fields_chunk &, int chunkidx);
   ~fields_chunk();
 
-  void use_real_fields();
+  void use_real_fields(bool use_real = true);
   bool have_component(component c, bool is_complex = false) {
     switch (c) {
       case Dielectric:
@@ -1788,6 +1797,7 @@ public:
   src_time *sources;
   flux_vol *fluxes;
   symmetry S;
+  symmetry structure_S; // S without the symmetry r -> -r, which depends on m
 
   double a, dt; // The resolution a and timestep dt=Courant/a
   grid_volume gv, user_volume;
@@ -1810,13 +1820,17 @@ public:
   fields(const fields &);
   ~fields();
   bool equal_layout(const fields &f) const;
-  void use_real_fields();
+  // Switch between real and complex fields.  The real parts of the fields are kept, and the
+  // imaginary parts are zero after a switch to complex fields.
+  void use_real_fields(bool use_real = true);
   void zero_fields();
   void remove_sources();
   void remove_susceptibilities();
   void remove_fluxes();
   void reset();
   void log(const char *prefix = "");
+  // Change the angular dependence exp(i*m*phi) of the fields in cylindrical coordinates, and use
+  // complex fields if this is necessary.  DFT monitors that extend to r=0 should be added again.
   void change_m(double new_m);
   bool has_nonlinearities(bool parallel = true) const;
 

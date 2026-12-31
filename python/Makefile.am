@@ -48,6 +48,7 @@ TESTS =                                        \
     $(TEST_DIR)/test_boundaries_1D.py          \
     $(TEST_DIR)/test_cavity_arrayslice.py      \
     $(TEST_DIR)/test_cavity_farfield.py        \
+    $(TEST_DIR)/test_change_m_k.py             \
     $(TEST_DIR)/test_chunk_balancer.py         \
     $(TEST_DIR)/test_chunk_layout.py           \
     $(TEST_DIR)/test_chunks.py                 \

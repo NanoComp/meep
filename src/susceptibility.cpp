@@ -149,6 +149,18 @@ void *lorentzian_susceptibility::copy_internal_data(void *data) const {
   return (void *)dnew;
 }
 
+void lorentzian_susceptibility::copy_common_internal_data(const void *from, void *to) const {
+  const lorentzian_data *d = (const lorentzian_data *)from;
+  lorentzian_data *dnew = (lorentzian_data *)to;
+  if (!d || !dnew) return;
+  FOR_COMPONENTS(c) DOCMP2 {
+    if (d->P[c][cmp] && dnew->P[c][cmp]) {
+      memcpy(dnew->P[c][cmp], d->P[c][cmp], sizeof(realnum) * d->ntot);
+      memcpy(dnew->P_prev[c][cmp], d->P_prev[c][cmp], sizeof(realnum) * d->ntot);
+    }
+  }
+}
+
 #if 0
 /* Return true if the discretized Lorentzian ODE is intrinsically unstable,
    i.e. if it corresponds to a filter with a pole z outside the unit circle.
@@ -414,6 +426,20 @@ void *gyrotropic_susceptibility::copy_internal_data(void *data) const {
     }
   }
   return (void *)dnew;
+}
+
+void gyrotropic_susceptibility::copy_common_internal_data(const void *from, void *to) const {
+  const gyrotropy_data *d = (const gyrotropy_data *)from;
+  gyrotropy_data *dnew = (gyrotropy_data *)to;
+  if (!d || !dnew) return;
+  FOR_COMPONENTS(c) DOCMP2 {
+    if (d->P[c][cmp][0] && dnew->P[c][cmp][0]) {
+      for (int dd = X; dd < R; dd++) {
+        memcpy(dnew->P[c][cmp][dd], d->P[c][cmp][dd], sizeof(realnum) * d->ntot);
+        memcpy(dnew->P_prev[c][cmp][dd], d->P_prev[c][cmp][dd], sizeof(realnum) * d->ntot);
+      }
+    }
+  }
 }
 
 bool gyrotropic_susceptibility::needs_P(component c, int cmp,
