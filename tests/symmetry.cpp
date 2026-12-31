@@ -1142,7 +1142,9 @@ int main(int argc, char **argv) {
       meep::abort("error in 3D nonlinear vacuum\n");
   }
 
-  for (int nz = 16; nz <= 19; ++nz)
+  // disabled for parallel runs because the fields in nonlinear media depend slightly on the
+  // chunk division, also without symmetry
+  for (int nz = 16; nz <= 19 && count_processors() == 1; ++nz)
     if (!test_cyl_metal_mirror_nonlinear(one, nz))
       meep::abort("error in test_cyl_metal_mirror nonlinear vacuum, nz = %d\n", nz);
 
