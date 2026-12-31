@@ -31,7 +31,7 @@ namespace meep {
 
 fields::fields(structure *s, double m, double beta, bool zero_fields_near_cylorigin,
                int loop_tile_base_db, int loop_tile_base_eh, std::vector<double> bfast_scaled_k)
-    : S(s->S), gv(s->gv), user_volume(s->user_volume), v(s->v), m(m), beta(beta),
+    : S(s->S), structure_S(s->S), gv(s->gv), user_volume(s->user_volume), v(s->v), m(m), beta(beta),
       loop_tile_base_db(loop_tile_base_db), loop_tile_base_eh(loop_tile_base_eh),
       working_on(&times_spent), bfast_scaled_k(bfast_scaled_k) {
   shared_chunks = s->shared_chunks;
@@ -92,7 +92,8 @@ fields::fields(structure *s, double m, double beta, bool zero_fields_near_cylori
 }
 
 fields::fields(const fields &thef)
-    : S(thef.S), gv(thef.gv), user_volume(thef.user_volume), v(thef.v), working_on(&times_spent) {
+    : S(thef.S), structure_S(thef.structure_S), gv(thef.gv), user_volume(thef.user_volume),
+      v(thef.v), working_on(&times_spent) {
   thef.host_read(BACKEND_ALL); // the copy starts on the host, from current values
   shared_chunks = thef.shared_chunks;
   components_allocated = thef.components_allocated;
@@ -155,18 +156,25 @@ fields::~fields() {
   delete[] outdir;
 }
 
-void fields::use_real_fields() {
-  LOOP_OVER_DIRECTIONS(gv.dim, d) {
-    if (boundaries[High][d] == Periodic && k[d] != 0.0)
-      meep::abort("Can't use real fields with bloch boundary conditions!\n");
+void fields::use_real_fields(bool use_real) {
+  if (use_real) {
+    LOOP_OVER_DIRECTIONS(gv.dim, d) {
+      if (boundaries[High][d] == Periodic && k[d] != 0.0)
+        meep::abort("Can't use real fields with bloch boundary conditions!\n");
+    }
   }
-  is_real = 1;
+  if (use_real == bool(is_real)) return;
+
+  host_read(BACKEND_ALL);
+  is_real = use_real;
   for (int i = 0; i < num_chunks; i++)
-    chunks[i]->use_real_fields();
+    chunks[i]->use_real_fields(use_real);
+  host_write(BACKEND_ALL);
 
   // don't need to call sync_chunk_connections() since use_real_fields()
   // should always be called on every process
   chunk_connections_valid = false;
+  epochs.layout++;
 }
 
 bool fields::have_component(component c) {
@@ -679,25 +687,49 @@ void fields::reset() {
   t = 0;
 }
 
-void fields_chunk::use_real_fields() {
-  is_real = 1;
-  // for mu=1 non-PML regions, H==B to save space/time - don't delete twice!
+void fields_chunk::use_real_fields(bool use_real) {
+  if (use_real == bool(is_real)) return;
+  is_real = use_real;
+  if (!is_mine()) return;
+
+  // All arrays for the fields and their auxiliary fields.
+  typedef realnum *field_arrays[NUM_FIELD_COMPONENTS][2];
+  field_arrays *const arrays[] = {&f,          &f_u,        &f_w,           &f_cond,
+                                  &f_bfast,    &f_minus_p,  &f_w_prev,      &f_backup,
+                                  &f_u_backup, &f_w_backup, &f_cond_backup, &f_bfast_backup};
+
+  // for mu=1 non-PML regions, H==B to save space/time - don't allocate or delete twice!
+  bool same_as_b[NUM_FIELD_COMPONENTS] = {false};
   FOR_H_AND_B(hc, bc) {
-    if (f[hc][1] == f[bc][1]) f[bc][1] = NULL;
+    same_as_b[hc] = f[hc][0] && f[hc][0] == f[bc][0];
+    if (f[hc][1] == f[bc][1]) f[hc][1] = NULL;
   }
-  FOR_COMPONENTS(c) if (f[c][1]) {
-    delete[] f[c][1];
-    f[c][1] = 0;
-  }
-  if (is_mine()) FOR_FIELD_TYPES(ft) {
-      for (polarization_state *p = pol[ft]; p; p = p->next) {
-        if (p->data) { // TODO: print an error message in this case?
-          p->s->delete_internal_data(p->data);
-          p->data = p->s->new_internal_data(f, gv);
-          p->s->init_internal_data(f, dt, gv, p->data);
-        }
+
+  for (field_arrays *array : arrays)
+    FOR_COMPONENTS(c) {
+      realnum *&re = (*array)[c][0], *&im = (*array)[c][1];
+      if (use_real) {
+        delete[] im;
+        im = NULL;
+      }
+      else if (re && !im && !(array == &f && same_as_b[c]))
+        im = new realnum[gv.ntot()]();
+    }
+  if (!use_real) FOR_H_AND_B(hc, bc) {
+      if (same_as_b[hc]) f[hc][1] = f[bc][1];
+    }
+
+  FOR_FIELD_TYPES(ft) {
+    for (polarization_state *p = pol[ft]; p; p = p->next) {
+      if (p->data) {
+        void *data = p->s->new_internal_data(f, gv);
+        if (data) p->s->init_internal_data(f, dt, gv, data);
+        p->s->copy_common_internal_data(p->data, data);
+        p->s->delete_internal_data(p->data);
+        p->data = data;
       }
     }
+  }
 }
 
 bool fields::has_nonlinearities(bool parallel) const {
@@ -838,13 +870,18 @@ bool operator==(const comms_key &lhs, const comms_key &rhs) {
 }
 
 void fields::change_m(double new_m) {
-  m = new_m;
-  if ((new_m != 0) && (is_real)) {
-    meep::abort("The simulation must be reinitialized if switching to complex fields!\n");
+  if (new_m != 0) use_real_fields(false);
+
+  if (gv.dim == Dcyl) {
+    // The phase of the fields at -r depends on m.
+    const complex<double> old_phase = r_to_minus_r_symmetry(m).phase_shift(Ez, 1);
+    if (r_to_minus_r_symmetry(new_m).phase_shift(Ez, 1) != old_phase) {
+      S = structure_S + r_to_minus_r_symmetry(new_m);
+      chunk_connections_valid = false; // the connections may contain this phase
+    }
   }
 
-  if ((new_m == 0) && (!is_real)) { use_real_fields(); }
-
+  m = new_m;
   for (int i = 0; i < num_chunks; i++) {
     chunks[i]->change_m(new_m);
   }

@@ -1205,7 +1205,9 @@ def change_k_point(k):
 
 <div class="method_docstring" markdown="1">
 
-Change the `k_point` (the Bloch periodicity).
+Change the `k_point` (the Bloch periodicity). The fields and the time are kept, so you
+may want to call `restart_fields` afterwards. If the simulation used real fields and
+the new `k_point` requires complex fields, their imaginary part is zero initially.
 
 </div>
 

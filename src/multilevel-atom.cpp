@@ -211,6 +211,21 @@ void *multilevel_susceptibility::copy_internal_data(void *data) const {
   return (void *)dnew;
 }
 
+void multilevel_susceptibility::copy_common_internal_data(const void *from, void *to) const {
+  const multilevel_data *d = (const multilevel_data *)from;
+  multilevel_data *dnew = (multilevel_data *)to;
+  if (!d || !dnew) return;
+  FOR_COMPONENTS(c) DOCMP2 {
+    if (d->P[c][cmp] && dnew->P[c][cmp]) {
+      for (int t = 0; t < T; ++t) {
+        memcpy(dnew->P[c][cmp][t], d->P[c][cmp][t], sizeof(realnum) * d->ntot);
+        memcpy(dnew->P_prev[c][cmp][t], d->P_prev[c][cmp][t], sizeof(realnum) * d->ntot);
+      }
+    }
+  }
+  memcpy(dnew->N, d->N, sizeof(realnum) * d->ntot * L);
+}
+
 int multilevel_susceptibility::num_cinternal_notowned_needed(component c,
                                                              void *P_internal_data) const {
   multilevel_data *d = (multilevel_data *)P_internal_data;

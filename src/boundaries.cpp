@@ -92,6 +92,7 @@ boundary_condition fields::get_boundary(boundary_side b, direction d) const {
 }
 
 void fields::use_bloch(direction d, complex<double> kk) {
+  if (kk != 0.0) use_real_fields(false); // FIXME: allow real phases (c.f. CONNECT_PHASE)
   k[d] = kk;
   for (int b = 0; b < 2; b++)
     set_boundary(boundary_side(b), d, Periodic);
@@ -107,8 +108,6 @@ void fields::use_bloch(direction d, complex<double> kk) {
   }
   coskna[d] = real(eikna[d]);
   sinkna[d] = imag(eikna[d]);
-  if (is_real && kk != 0.0) // FIXME: allow real phases (c.f. CONNECT_PHASE)
-    meep::abort("Can't use real fields with bloch boundary conditions!\n");
   chunk_connections_valid = false; // FIXME: we don't always need to invalidate
 }
 
