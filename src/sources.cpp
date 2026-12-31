@@ -190,12 +190,14 @@ src_vol::src_vol(component cc, src_time *st, std::vector<ptrdiff_t> &&ind,
         if (is_B(c)) c = direction_component(Hx, component_direction(c));
         return c;
       }(cc)),
-      src_t(st), index(std::move(ind)), amp(std::move(amps)), needs_boundary_fix(fix_boundaries) {
+      src_t(st), index(std::move(ind)), amp(std::move(amps)), needs_boundary_fix(fix_boundaries),
+      is_not_owned(false) {
   assert(index.size() == amp.size());
 }
 
 bool src_vol::combinable(const src_vol &a, const src_vol &b) {
-  return (a.c == b.c) && (a.src_t == b.src_t) && (a.index == b.index);
+  return (a.c == b.c) && (a.src_t == b.src_t) && (a.index == b.index) &&
+         (a.is_not_owned == b.is_not_owned);
 }
 
 void src_vol::add_amplitudes_from(const src_vol &other) {

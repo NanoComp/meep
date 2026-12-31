@@ -191,6 +191,12 @@ void fields::connect_chunks() {
     chunk_connections_valid = true;
     epochs.layout++; // every process reconnects together (see sync_chunk_connections)
   }
+
+  if (not_owned_sources_seen.sources != epochs.sources ||
+      not_owned_sources_seen.layout != epochs.layout) {
+    update_not_owned_sources();
+    not_owned_sources_seen = epochs;
+  }
 }
 
 bool fields::on_metal_boundary(const ivec &here) {

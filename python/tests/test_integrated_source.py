@@ -36,6 +36,60 @@ class TestIntegratedSource(unittest.TestCase):
         print("std = ", std)
         self.assertAlmostEqual(std, 0.0, places=4 if mp.is_single_precision() else 8)
 
+    def test_independent_of_chunks(self):
+        """
+        In media where a component of E depends on other components of D (anisotropic or
+        nonlinear), the fields next to a chunk boundary need the sources in the other chunk.
+        """
+        anisotropic = mp.Medium(
+            epsilon_diag=mp.Vector3(2, 3, 2.5), epsilon_offdiag=mp.Vector3(0.6, 0, 0)
+        )
+        nonlinear = mp.Medium(epsilon=2, chi3=0.5)
+        points = [mp.Vector3(x, y) for x in (-0.9, 0.02, 0.4) for y in (-0.8, 0.1, 0.5)]
+
+        def get_fields(material, num_chunks, component=mp.Ex, **kwargs):
+            sim = mp.Simulation(
+                cell_size=mp.Vector3(3, 3),
+                resolution=10,
+                num_chunks=num_chunks,
+                geometry=[mp.Cylinder(radius=0.83, material=material)],
+                sources=[
+                    mp.Source(
+                        mp.GaussianSource(1, fwidth=1, is_integrated=True),
+                        component=component,
+                        center=mp.Vector3(),
+                        amplitude=5,
+                        size=mp.Vector3(0, 3),
+                    )
+                ],
+                **kwargs,
+            )
+            sim.run(until=4)
+            return [
+                [sim.get_field_point(c, p) for p in points]
+                for c in (mp.Ex, mp.Ey, mp.Hz)
+            ]
+
+        n = mp.count_processors()
+        mirror = {"component": mp.Ey, "symmetries": [mp.Mirror(mp.X)]}
+        for name, material, kwargs in (
+            ("anisotropic", anisotropic, {}),
+            ("nonlinear", nonlinear, {}),
+            ("Bloch", anisotropic, {"k_point": mp.Vector3(0.23, 0.11)}),
+            ("PML", nonlinear, {"boundary_layers": [mp.PML(0.5)]}),
+            ("mirror", nonlinear, mirror),
+        ):
+            with self.subTest(name):
+                # with symmetry, compare with the same simulation without it
+                no_symmetry = {k: v for k, v in kwargs.items() if k != "symmetries"}
+                expected = get_fields(material, n, **no_symmetry)
+                tol = (1e-5 if mp.is_single_precision() else 1e-12) * np.max(
+                    np.abs(expected)
+                )
+                for num_chunks in (n + 3, n + 6):
+                    actual = get_fields(material, num_chunks, **kwargs)
+                    np.testing.assert_allclose(actual, expected, rtol=0, atol=tol)
+
 
 if __name__ == "__main__":
     unittest.main()

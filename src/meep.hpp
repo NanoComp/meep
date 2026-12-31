@@ -2378,6 +2378,8 @@ private:
                                            std::complex<double> kphase[8], int &ncopies) const;
   // fix_boundary_sources.cpp
   void fix_boundary_sources();
+  void update_not_owned_sources();
+  backend_epochs not_owned_sources_seen; // the epochs of the last update_not_owned_sources()
   // step.cpp
   void phase_material();
   void step_db(field_type ft);

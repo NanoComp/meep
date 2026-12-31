@@ -297,6 +297,7 @@ void fields::step_source(field_type ft, bool including_integrated) {
 void fields_chunk::step_source(field_type ft, bool including_integrated) {
   if (doing_solve_cw && !including_integrated) return;
   for (const src_vol &sv : sources[ft]) {
+    if (sv.is_not_owned) continue;
     component c = direction_component(first_field_component(ft), component_direction(sv.c));
     const realnum *cndinv = s->condinv[c][component_direction(sv.c)];
     if ((including_integrated || !sv.t()->is_integrated) && f[c][0] &&

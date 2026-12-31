@@ -97,6 +97,7 @@ public:
 
   const component c;       // field component the source applies to
   bool needs_boundary_fix; // whether fix_boundary_sources needs calling
+  bool is_not_owned;       // whether these are copies made by update_not_owned_sources
 private:
   src_time *src_t;                        // Not owned by us.
   std::vector<ptrdiff_t> index;           // locations of sources in grid (indices)

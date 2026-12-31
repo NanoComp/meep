@@ -22,6 +22,8 @@
 #endif
 
 #include <algorithm>
+#include <map>
+#include <utility>
 
 namespace meep {
 
@@ -52,6 +54,109 @@ struct srcpt_info_compare {
                        : (a.chunk_idx != b.chunk_idx ? a.chunk_idx < b.chunk_idx : a.c < b.c)));
   }
 };
+
+// send each srcpt_info to the process of its chunk, and call receive(srcdata, src_time_id) there
+// for all points with the same chunk, component, and src_time
+template <typename F>
+static void exchange_srcpts(fields_chunk **chunks, std::vector<srcpt_info> &srcpts_out, F receive) {
+  // we need each process's data to be contiguous
+  srcpt_info_compare compare = {chunks};
+  std::sort(srcpts_out.begin(), srcpts_out.end(), compare);
+
+  // collect 2d (row-major) arrays offsets and numcomm,
+  // where numcomm[i,j] is the number of srcpt_info items
+  // to be set from process i to process j, and offsets[i,j]
+  // is the corresponding offset in the srcpts_out input.
+  int p = my_rank();
+  int P = count_processors();
+  std::vector<size_t> offsets(P * P, size_t(0));
+  std::vector<size_t> numcomm_(P * P, size_t(0));
+  size_t idx0 = 0;
+  int p0 = 0;
+  for (size_t idx = 0; idx < srcpts_out.size(); ++idx) {
+    int pidx = chunks[srcpts_out[idx].chunk_idx]->n_proc();
+    if (pidx != p0) {
+      offsets[p * P + p0] = idx0;
+      numcomm_[p * P + p0] = idx - idx0;
+      p0 = pidx;
+      idx0 = idx;
+    }
+  }
+  offsets[p * P + p0] = idx0;
+  numcomm_[p * P + p0] = srcpts_out.size() - idx0;
+
+  // collect the numcomm data from all processes
+  std::vector<size_t> numcomm(P * P, size_t(0));
+  sum_to_all(numcomm_.data(), numcomm.data(), P * P);
+
+#ifdef HAVE_MPI
+  // declare an MPI datatype mirroring srcpt_info, so that we can send/receive srcpt_info arrays
+  int srcpt_info_blocklengths[5] = {2, 1, 1, 1, 1};
+  MPI_Datatype srcpt_info_types[5] = {
+      MPI_DOUBLE, sizeof(ptrdiff_t) == sizeof(int) ? MPI_INT : MPI_LONG_LONG,
+      sizeof(size_t) == sizeof(unsigned) ? MPI_UNSIGNED : MPI_UNSIGNED_LONG_LONG, MPI_INT, MPI_INT};
+  MPI_Aint srcpt_info_offsets[5] = {offsetof(srcpt_info, A), offsetof(srcpt_info, index),
+                                    offsetof(srcpt_info, src_time_id),
+                                    offsetof(srcpt_info, chunk_idx), offsetof(srcpt_info, c)};
+  MPI_Datatype mpi_srcpt_info;
+  MPI_Type_create_struct(5, srcpt_info_blocklengths, srcpt_info_offsets, srcpt_info_types,
+                         &mpi_srcpt_info);
+  MPI_Type_commit(&mpi_srcpt_info);
+#endif
+
+  for (int psrc = 0; psrc < P; ++psrc)
+    for (int pdest = 0; pdest < P; ++pdest) {
+      size_t N = numcomm[psrc * P + pdest];
+      if (N == 0) continue;
+      if (pdest == p) {
+        srcpt_info *srcpts;
+#ifdef HAVE_MPI
+        if (psrc != p) {
+          srcpts = new srcpt_info[N];
+          MPI_Status status;
+          MPI_Recv(srcpts, N, mpi_srcpt_info, psrc, psrc * P + pdest, mycomm, &status);
+        }
+        else
+#endif
+          srcpts = srcpts_out.data() + offsets[psrc * P + pdest];
+        int chunk_idx = srcpts[0].chunk_idx;
+        size_t src_time_id = srcpts[0].src_time_id;
+        int c = srcpts[0].c;
+        size_t idx0 = 0;
+        for (size_t idx = 0; idx <= N; ++idx) {
+          if (idx == N || srcpts[idx].chunk_idx != chunk_idx ||
+              srcpts[idx].src_time_id != src_time_id || srcpts[idx].c != c) {
+            std::vector<ptrdiff_t> idx_arr(idx - idx0);
+            std::vector<std::complex<double> > amp_arr(idx - idx0);
+            for (size_t i = idx0; i < idx; ++i) {
+              idx_arr[i - idx0] = srcpts[i].index;
+              amp_arr[i - idx0] = srcpts[i].A;
+            }
+            sourcedata srcdata = {(component)c, idx_arr, chunk_idx, amp_arr};
+            receive(srcdata, src_time_id);
+            if (idx < N) {
+              chunk_idx = srcpts[idx].chunk_idx;
+              src_time_id = srcpts[idx].src_time_id;
+              c = srcpts[idx].c;
+              idx0 = idx;
+            }
+          }
+        }
+
+        if (psrc != p) delete[] srcpts;
+      }
+#ifdef HAVE_MPI
+      else if (psrc == p) {
+        srcpt_info *srcpts = srcpts_out.data() + offsets[psrc * P + pdest];
+        MPI_Send(srcpts, N, mpi_srcpt_info, pdest, psrc * P + pdest, mycomm);
+      }
+#endif
+    }
+
+#ifdef HAVE_MPI
+  MPI_Type_free(&mpi_srcpt_info);
+#endif
+}
 
 void fields::fix_boundary_sources() {
   am_now_working_on(Connecting);
@@ -91,105 +196,107 @@ void fields::fix_boundary_sources() {
     }
   }
 
-  // we need each process's data to be contiguous
-  srcpt_info_compare compare = {chunks};
-  std::sort(boundarysources.begin(), boundarysources.end(), compare);
+  exchange_srcpts(chunks, boundarysources, [this](const sourcedata &srcdata, size_t src_time_id) {
+    src_time *srctime = lookup_src_time(src_time_id);
+    if (srctime == NULL) abort("bug: unknown src_time_id (missing registration?)");
+    add_srcdata(srcdata, srctime, size_t(0), NULL, false);
+  });
 
-  // collect 2d (row-major) arrays offsets and numcomm,
-  // where numcomm[i,j] is the number of srcpt_info items
-  // to be set from process i to process j, and offsets[i,j]
-  // is the corresponding offset in the boundarysources input.
-  int p = my_rank();
-  int P = count_processors();
-  std::vector<size_t> offsets(P * P, size_t(0));
-  std::vector<size_t> numcomm_(P * P, size_t(0));
-  size_t idx0 = 0;
-  int p0 = 0;
-  for (size_t idx = 0; idx < boundarysources.size(); ++idx) {
-    int pidx = chunks[boundarysources[idx].chunk_idx]->n_proc();
-    if (pidx != p0) {
-      offsets[p * P + p0] = idx0;
-      numcomm_[p * P + p0] = idx - idx0;
-      p0 = pidx;
-      idx0 = idx;
+  finished_working();
+}
+
+// src_time objects without an id are added by all processes in the same order,
+// so they can be identified by their position in the list of sources.
+static const size_t unregistered_src_time = ~(~size_t(0) >> 1);
+
+static size_t src_time_position(const src_time *sources, const src_time *src) {
+  size_t pos = 0;
+  for (const src_time *s = sources; s && s != src; s = s->next)
+    if (s->id == 0) ++pos;
+  return pos;
+}
+
+static src_time *src_time_at_position(src_time *sources, size_t pos) {
+  for (src_time *s = sources; s; s = s->next)
+    if (s->id == 0 && pos-- == 0) return s;
+  return NULL;
+}
+
+/* Integrated sources are subtracted from D in update_eh(E_stuff), and the resulting D-P at the
+   not-owned points of a chunk is needed for non-diagonal chi1inv and for chi3 (similarly for H).
+   So, each chunk needs a copy of the integrated sources at its not-owned points, which belong
+   to other chunks (or to the same chunk, e.g. with symmetry). */
+void fields::update_not_owned_sources() {
+  am_now_working_on(Connecting);
+
+  bool have_integrated = false;
+  for (int i = 0; i < num_chunks; i++)
+    FOR_FIELD_TYPES(ft) {
+      std::vector<src_vol> srcs; // without the previous copies
+      for (src_vol &src : chunks[i]->sources[ft])
+        if (!src.is_not_owned) {
+          have_integrated = have_integrated || src.t()->is_integrated;
+          srcs.push_back(std::move(src));
+        }
+      chunks[i]->sources[ft].swap(srcs);
     }
+  if (!or_to_all(have_integrated)) {
+    finished_working();
+    return;
   }
-  offsets[p * P + p0] = idx0;
-  numcomm_[p * P + p0] = boundarysources.size() - idx0;
 
-  // collect the numcomm data from all processes
-  std::vector<size_t> numcomm(P * P, size_t(0));
-  sum_to_all(numcomm_.data(), numcomm.data(), P * P);
-
-#ifdef HAVE_MPI
-  // declare an MPI datatype mirroring srcpt_info, so that we can send/receive srcpt_info arrays
-  int srcpt_info_blocklengths[5] = {2, 1, 1, 1, 1};
-  MPI_Datatype srcpt_info_types[5] = {
-      MPI_DOUBLE, sizeof(ptrdiff_t) == sizeof(int) ? MPI_INT : MPI_LONG_LONG,
-      sizeof(size_t) == sizeof(unsigned) ? MPI_UNSIGNED : MPI_UNSIGNED_LONG_LONG, MPI_INT, MPI_INT};
-  MPI_Aint srcpt_info_offsets[5] = {offsetof(srcpt_info, A), offsetof(srcpt_info, index),
-                                    offsetof(srcpt_info, src_time_id),
-                                    offsetof(srcpt_info, chunk_idx), offsetof(srcpt_info, c)};
-  MPI_Datatype mpi_srcpt_info;
-  MPI_Type_create_struct(5, srcpt_info_blocklengths, srcpt_info_offsets, srcpt_info_types,
-                         &mpi_srcpt_info);
-  MPI_Type_commit(&mpi_srcpt_info);
-#endif
-
-  for (int psrc = 0; psrc < P; ++psrc)
-    for (int pdest = 0; pdest < P; ++pdest) {
-      size_t N = numcomm[psrc * P + pdest];
-      if (N == 0) continue;
-      if (pdest == p) {
-        srcpt_info *srcpts;
-#ifdef HAVE_MPI
-        if (psrc != p) {
-          srcpts = new srcpt_info[N];
-          MPI_Status status;
-          MPI_Recv(srcpts, N, mpi_srcpt_info, psrc, psrc * P + pdest, mycomm, &status);
-        }
-        else
-#endif
-          srcpts = boundarysources.data() + offsets[psrc * P + pdest];
-        int chunk_idx = srcpts[0].chunk_idx;
-        size_t src_time_id = srcpts[0].src_time_id;
-        int c = srcpts[0].c;
-        size_t idx0 = 0;
-        for (size_t idx = 0; idx <= N; ++idx) {
-          if (idx == N || srcpts[idx].chunk_idx != chunk_idx ||
-              srcpts[idx].src_time_id != src_time_id || srcpts[idx].c != c) {
-            std::vector<ptrdiff_t> idx_arr(idx - idx0);
-            std::vector<std::complex<double> > amp_arr(idx - idx0);
-            for (size_t i = idx0; i < idx; ++i) {
-              idx_arr[i - idx0] = srcpts[i].index;
-              amp_arr[i - idx0] = srcpts[i].A;
-            }
-            sourcedata srcdata = {(component)c, idx_arr, chunk_idx, amp_arr};
-            src_time *srctime = lookup_src_time(src_time_id);
-            if (srctime == NULL) abort("bug: unknown src_time_id (missing registration?)");
-            add_srcdata(srcdata, srctime, size_t(0), NULL, false);
-            if (idx < N) {
-              chunk_idx = srcpts[idx].chunk_idx;
-              src_time_id = srcpts[idx].src_time_id;
-              c = srcpts[idx].c;
-              idx0 = idx;
-            }
-          }
-        }
-
-        if (psrc != p) delete[] srcpts;
-      }
-#ifdef HAVE_MPI
-      else if (psrc == p) {
-        srcpt_info *srcpts = boundarysources.data() + offsets[psrc * P + pdest];
-        MPI_Send(srcpts, N, mpi_srcpt_info, pdest, psrc * P + pdest, mycomm);
-      }
-#endif
+  // the integrated sources of each chunk, by component and index
+  typedef std::pair<const src_vol *, size_t> srcpt; // src_vol and position in it
+  std::vector<std::map<std::pair<component, ptrdiff_t>, std::vector<srcpt> > > srcpts(num_chunks);
+  for (int j = 0; j < num_chunks; j++)
+    FOR_FIELD_TYPES(ft) {
+      for (const src_vol &src : chunks[j]->sources[ft])
+        if (src.t()->is_integrated)
+          for (size_t ipt = 0; ipt < src.num_points(); ++ipt)
+            if (src.amplitude(ipt) != 0.0)
+              srcpts[j][{src.c, src.index_at(ipt)}].push_back({&src, ipt});
     }
 
-#ifdef HAVE_MPI
-  MPI_Type_free(&mpi_srcpt_info);
-#endif
+  // find the not-owned points, of all chunks, that belong to these points
+  std::vector<srcpt_info> not_owned_srcpts;
+  if (have_integrated)
+    for (int i = 0; i < num_chunks; i++) {
+      const grid_volume vi = chunks[i]->gv;
+      FOR_E_AND_H(corig) {
+        if (have_component(corig)) LOOP_OVER_VOL_NOTOWNED(vi, corig, n) {
+            IVEC_LOOP_ILOC(vi, here);
+            component c = corig;
+            std::complex<double> thephase;
+            // (metal boundaries are included, because the owner subtracts sources there, too)
+            if (locate_component_point(&c, &here, &thephase))
+              for (int j = 0; j < num_chunks; j++)
+                if (!srcpts[j].empty() && chunks[j]->gv.owns(here)) {
+                  auto it = srcpts[j].find({c, chunks[j]->gv.index(c, here)});
+                  if (it == srcpts[j].end()) continue;
+                  for (const srcpt &pt : it->second) {
+                    const src_time *t = pt.first->t();
+                    const size_t id =
+                        t->id ? t->id : unregistered_src_time + src_time_position(sources, t);
+                    not_owned_srcpts.push_back(
+                        {pt.first->amplitude(pt.second) * thephase, n, id, i, corig});
+                  }
+                }
+          }
+      }
+    }
+
+  exchange_srcpts(chunks, not_owned_srcpts, [this](const sourcedata &srcdata, size_t id) {
+    src_time *t = id >= unregistered_src_time
+                      ? src_time_at_position(sources, id - unregistered_src_time)
+                      : lookup_src_time(id);
+    if (t == NULL) abort("bug: unknown src_time in update_not_owned_sources");
+    std::vector<ptrdiff_t> index(srcdata.idx_arr);
+    std::vector<std::complex<double> > amp(srcdata.amp_arr);
+    src_vol src(srcdata.near_fd_comp, t, std::move(index), std::move(amp));
+    src.is_not_owned = true;
+    chunks[srcdata.fc_idx]->sources[is_magnetic(src.c) ? B_stuff : D_stuff].push_back(
+        std::move(src));
+  });
 
   finished_working();
 }
