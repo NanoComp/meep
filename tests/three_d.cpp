@@ -37,9 +37,11 @@ double targets(const vec &pt) {
 }
 
 #if MEEP_SINGLE
-static const double tol = 1e-3, thresh = 1e-3;
+static const double tol = 1e-3, thresh = 1e-3, abs_tol = 0;
 #else
-static const double tol = 1e-9, thresh = 1e-15;
+// abs_tol: absolute tolerance for the roundoff that depends on the chunk boundaries
+// (the fields here are of order 1)
+static const double tol = 1e-9, thresh = 1e-15, abs_tol = 1e-12;
 #endif
 
 int compare(double a, double b, const char *n) {
@@ -51,29 +53,15 @@ int compare(double a, double b, const char *n) {
   else { return 1; }
 }
 
-// The difference in each field component is relative to the largest component at p rather than
-// to the component itself: the roundoff error (e.g., from vectorization that depends on the
-// chunk boundaries) scales with the field at p, so a weak component (or one passing through
-// zero) would otherwise have a large fractional error.
 int compare_point(fields &f1, fields &f2, const vec &p) {
-  complex<double> v1[10], v2[10];
-  double scale = 0;
   for (int i = 0; i < 10; i++) {
     component c = (component)i;
     if (f1.gv.has_field(c)) {
-      v1[i] = f1.get_field(c, p);
-      v2[i] = f2.get_field(c, p);
-      scale = std::max(scale, abs(v2[i]));
-    }
-  }
-  if (scale <= thresh) return 1;
-  for (int i = 0; i < 10; i++) {
-    component c = (component)i;
-    if (f1.gv.has_field(c)) {
-      if (abs(v1[i] - v2[i]) > tol * scale) {
-        master_printf("%s differs:  %g %g out of %g %g (largest component %g)\n", component_name(c),
-                      real(v2[i] - v1[i]), imag(v2[i] - v1[i]), real(v2[i]), imag(v2[i]), scale);
-        master_printf("This comes out to a fractional error of %g\n", abs(v1[i] - v2[i]) / scale);
+      complex<double> v1 = f1.get_field(c, p), v2 = f2.get_field(c, p);
+      if (abs(v1 - v2) > tol * abs(v2) + abs_tol && abs(v2) > thresh) {
+        master_printf("%s differs:  %g %g out of %g %g\n", component_name(c), real(v2 - v1),
+                      imag(v2 - v1), real(v2), imag(v2));
+        master_printf("This comes out to a fractional error of %g\n", abs(v1 - v2) / abs(v2));
         master_printf("Right now I'm looking at %g %g %g, time %g\n", p.x(), p.y(), p.z(),
                       f1.time());
         return 0;
