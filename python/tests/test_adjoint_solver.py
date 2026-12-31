@@ -717,6 +717,91 @@ class TestAdjointSolver(ApproxComparisonTestCase):
                 f"adjoint gradient={adj_dd}, finite difference={fnd_dd}"
             )
 
+    def test_reuse_forward_run(self):
+        """Tests reusing a forward run when the gradient is requested later."""
+        frequency = 1.0
+        grid = mp.MaterialGrid(mp.Vector3(5, 5), mp.air, mp.Medium(index=1.5), beta=2)
+        region = mpa.DesignRegion(grid, volume=mp.Volume(size=mp.Vector3(1, 1)))
+        sources = [
+            mp.Source(
+                mp.GaussianSource(frequency, fwidth=0.5),
+                component=mp.Ez,
+                center=mp.Vector3(-0.8),
+            )
+        ]
+        sim = mp.Simulation(
+            cell_size=mp.Vector3(3, 3),
+            resolution=10,
+            boundary_layers=[mp.PML(0.5)],
+            geometry=[mp.Block(size=mp.Vector3(1, 1), material=grid)],
+            sources=sources,
+        )
+
+        def make_problem():
+            problem = mpa.OptimizationProblem(
+                simulation=sim,
+                objective_functions=[lambda ez: npa.sum(npa.abs(ez) ** 2)],
+                objective_arguments=[
+                    mpa.FourierFields(sim, mp.Volume(center=mp.Vector3(0.8)), mp.Ez)
+                ],
+                design_regions=[region],
+                frequencies=[frequency],
+                decay_by=1e-6,
+            )
+            # sim.sources are adjoint sources if another problem has run
+            problem.forward_sources = sources
+            forward_run = problem.forward_run
+            problem.num_forward_runs = 0
+
+            def count_and_run():
+                problem.num_forward_runs += 1
+                forward_run()
+
+            problem.forward_run = count_and_run
+            return problem
+
+        opt = make_problem()
+
+        def check(reused, evaluate_value, weights, **kwargs):
+            """Compares the gradient with one obtained from a single call."""
+            evaluate_value()
+            before = opt.num_forward_runs
+            f0, gradient = opt([weights], reuse_forward_run=True, **kwargs)
+            self.assertEqual(opt.num_forward_runs - before, 0 if reused else 1)
+            f0_ref, gradient_ref = make_problem()([weights], **kwargs)
+            np.testing.assert_allclose(f0, f0_ref, rtol=1e-6)
+            np.testing.assert_allclose(gradient, gradient_ref, rtol=1e-6)
+
+        x1 = np.linspace(0.2, 0.8, 25)
+        x2 = x1[::-1].copy()
+
+        def value(weights, **kwargs):
+            return lambda: opt([weights], need_gradient=False, **kwargs)
+
+        check(True, value(x1), x1)
+        check(True, value(x2, beta=4), x2, beta=4)
+
+        # The design is different.
+        check(False, value(x1, beta=4), x2, beta=4)
+        check(False, value(x1, beta=4), x1, beta=2)
+
+        # The weights were modified in place.
+        x3 = x1.copy()
+        opt([x3], need_gradient=False)
+        x3[:] = x2
+        check(False, lambda: None, x3)
+
+        # The fields were replaced by another problem using the same simulation.
+        opt([x1], need_gradient=False)
+        make_problem()([x2])
+        check(False, lambda: None, x1)
+
+        # Reuse is disabled by default.
+        opt([x1], need_gradient=False)
+        before = opt.num_forward_runs
+        opt([x1], need_gradient=False)
+        self.assertEqual(opt.num_forward_runs - before, 1)
+
     def test_material_grid_conductivity(self):
         # Vary permittivity while keeping conductivity fixed (issue #3349).
         cell = mp.Vector3(24, 23)

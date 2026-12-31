@@ -198,6 +198,14 @@ minimum feature size is evident.
 
 ![](../images/mode_converter_worst_case_refl_tran.png#center)
 
+With NLopt 2.11 or later, the script sets the CCSA parameter
+[`inner_gradients`](https://nlopt.readthedocs.io/en/latest/NLopt_Algorithms/#mma-method-of-moving-asymptotes-and-ccsa)
+to 0 so that the gradient is not requested for designs from which the
+algorithm backtracks. Their adjoint simulations are skipped using
+`need_gradient=False`. When a design is accepted, NLopt evaluates it again to
+obtain the gradient. The option `reuse_forward_run=True` of the
+`OptimizationProblem` call then avoids repeating the forward simulation.
+
 The script is
 [python/examples/adjoint_optimization/mode_converter.py](https://github.com/NanoComp/meep/tree/master/python/examples/adjoint_optimization/mode_converter.py). The runtime of this script using three cores of an Intel Xeon at 2.0 GHz is approximately 14 hours.
 
@@ -389,12 +397,17 @@ def epigraph_constraint(
     epigraph = epigraph_and_weights[0]
     weights = epigraph_and_weights[1:]
 
+    # NLopt passes an empty array if it does not need the gradient, in which case
+    # the adjoint simulations are skipped. If it then requests the gradient for
+    # the same weights, the forward simulation is not repeated.
     obj_val, grad = opt(
         [
             filter_and_project(
                 weights, sigmoid_threshold, 0 if use_epsavg else sigmoid_bias
             )
-        ]
+        ],
+        need_gradient=gradient.size > 0,
+        reuse_forward_run=True,
     )
 
     reflectance = obj_val[0]
@@ -402,26 +415,34 @@ def epigraph_constraint(
     obj_val_merged = np.concatenate((reflectance, transmittance))
     obj_val_merged_str = str_from_list(obj_val_merged)
 
-    grad_reflectance = grad[0]
-    grad_transmittance = grad[1]
-    grad = np.zeros((NX_DESIGN_GRID * NY_DESIGN_GRID, 2 * num_wavelengths))
-    grad[:, :num_wavelengths] = grad_reflectance
-    grad[:, num_wavelengths:] = grad_transmittance
-
-    # Backpropagate the gradients through the filter and project function.
-    for k in range(2 * num_wavelengths):
-        grad[:, k] = tensor_jacobian_product(filter_and_project, 0)(
-            weights,
-            sigmoid_threshold,
-            sigmoid_bias,
-            grad[:, k],
-        )
-
     if gradient.size > 0:
+        grad_reflectance = grad[0]
+        grad_transmittance = grad[1]
+        grad = np.zeros((NX_DESIGN_GRID * NY_DESIGN_GRID, 2 * num_wavelengths))
+        grad[:, :num_wavelengths] = grad_reflectance
+        grad[:, num_wavelengths:] = grad_transmittance
+
+        # Backpropagate the gradients through the filter and project function.
+        for k in range(2 * num_wavelengths):
+            grad[:, k] = tensor_jacobian_product(filter_and_project, 0)(
+                weights,
+                sigmoid_threshold,
+                sigmoid_bias,
+                grad[:, k],
+            )
+
         gradient[:, 0] = -1  # gradient w.r.t. epigraph variable
         gradient[:, 1:] = grad.T  # gradient w.r.t. each frequency objective
 
     result[:] = np.real(obj_val_merged) - epigraph
+
+    # Do not record a design twice if only its gradient was missing.
+    if (
+        epivar_history
+        and epigraph == epivar_history[-1]
+        and np.array_equal(np.real(obj_val_merged), objfunc_history[-1])
+    ):
+        return
 
     objfunc_history.append(np.real(obj_val_merged))
     epivar_history.append(epigraph)
@@ -457,7 +478,6 @@ def line_width_and_spacing_constraint(
     weights = epigraph_and_weights[1:]
     a1 = 1e-3  # hyper parameter (primary)
     b1 = 0  # hyper parameter (secondary)
-    gradient[:, 0] = -a1
 
     filter_func = lambda a: mpa.conic_filter(
         a.reshape(NX_DESIGN_GRID, NY_DESIGN_GRID),
@@ -481,14 +501,13 @@ def line_width_and_spacing_constraint(
         a, c0, SIGMOID_THRESHOLD_DILATION, filter_func, threshold_func, 1
     )
 
-    g1 = grad(M1)(weights)
-    g2 = grad(M2)(weights)
-
     result[0] = M1(weights) - a1 * epigraph - b1
     result[1] = M2(weights) - a1 * epigraph - b1
 
-    gradient[0, 1:] = g1.flatten()
-    gradient[1, 1:] = g2.flatten()
+    if gradient.size > 0:
+        gradient[:, 0] = -a1
+        gradient[0, 1:] = grad(M1)(weights).flatten()
+        gradient[1, 1:] = grad(M2)(weights).flatten()
 
     t1 = (M1(weights) - b1) / a1
     t2 = (M2(weights) - b1) / a1
@@ -712,6 +731,9 @@ if __name__ == "__main__":
         solver.set_min_objective(obj_func)
         solver.set_maxeval(max_eval)
         solver.set_param("dual_ftol_rel", 1e-7)
+        # Request gradients only for the designs accepted by the optimizer
+        # (requires NLopt 2.11, ignored by earlier versions).
+        solver.set_param("inner_gradients", 0)
         solver.add_inequality_mconstraint(
             lambda result_, epigraph_and_weights_, grad_: epigraph_constraint(
                 result_,

@@ -1,3 +1,4 @@
+import weakref
 from collections import namedtuple
 from typing import List, Union, Optional, Tuple
 from collections.abc import Callable
@@ -154,6 +155,13 @@ class OptimizationProblem:
         #    ADJ  - The optimizer has already run an adjoint simulation (but not yet calculated the gradient)
         self.current_state = "INIT"
 
+        # The design weights and beta set by the last call to update_design, and
+        # the fields of the last forward run (a weak reference, so that they can
+        # be freed). Used to decide whether that run can be reused.
+        self._rho_vector = None
+        self._beta = None
+        self._forward_fields = None
+
         self.gradient = []
 
     def __call__(
@@ -162,6 +170,7 @@ class OptimizationProblem:
         need_value: bool = True,
         need_gradient: bool = True,
         beta: float = None,
+        reuse_forward_run: bool = False,
     ) -> tuple[list[np.ndarray], list[list[np.ndarray]]]:
         """Evaluate value and/or gradient of objective function.
 
@@ -177,6 +186,15 @@ class OptimizationProblem:
             gradients are necessary. Default is True.
           beta: the strength (or "bias") of projecting the design weights in
             rho_vector using a hyperbolic tangent function. Default is None.
+          reuse_forward_run: whether to skip the forward simulation if
+            rho_vector and beta are the same as in the previous call and that
+            call computed only the value (need_gradient=False). This is useful
+            for optimizers which evaluate the objective function and then
+            request its gradient for the same design in a separate call, such as
+            the CCSA algorithms of NLopt with the parameter inner_gradients=0.
+            Only the design is compared: do not use this option if anything else
+            about the simulation has changed since the previous call. Default is
+            False.
 
         Returns:
           A 2-tuple (f0, gradient) for which:
@@ -192,7 +210,9 @@ class OptimizationProblem:
             a single design region, and a single frequency, then gradient is
             simply a 1d array of the derivatives.
         """
-        if rho_vector:
+        if rho_vector and not (
+            reuse_forward_run and self._is_forward_run_current(rho_vector, beta)
+        ):
             self.update_design(rho_vector=rho_vector, beta=beta)
 
         # Run forward run if requested
@@ -221,6 +241,26 @@ class OptimizationProblem:
                 )
 
         return self.f0, self.gradient
+
+    def _is_forward_run_current(
+        self, rho_vector: list[list[float]], beta: float | None
+    ) -> bool:
+        """Whether the last run was a forward run for the given design."""
+        is_current = (
+            self.current_state == "FWD"
+            and self._rho_vector is not None
+            # the fields are replaced if another OptimizationProblem which shares
+            # the Simulation object has run in the meantime
+            and self.sim.fields is not None
+            and self.sim.fields is self._forward_fields()
+            and len(rho_vector) == len(self._rho_vector)
+            and all(np.array_equal(a, b) for a, b in zip(rho_vector, self._rho_vector))
+            # update_design does not change beta if it is None or 0
+            and (not beta or beta == self._beta)
+        )
+        # All processes must agree on whether to launch a simulation, even if
+        # rounding errors in the design weights differ among them.
+        return bool(mp.and_to_all(is_current))
 
     def get_fdf_funcs(self) -> tuple[Callable, Callable]:
         """Construct callable functions for objective functions and gradients.
@@ -291,6 +331,7 @@ class OptimizationProblem:
         self.f_bank.append(self.f0)
 
         # update solver's current state
+        self._forward_fields = weakref.ref(self.sim.fields)
         self.current_state = "FWD"
 
     def prepare_adjoint_run(self):
@@ -549,6 +590,11 @@ class OptimizationProblem:
             b.update_design_parameters(rho_vector[bi])
             if beta:
                 b.update_beta(beta)
+
+        # copy the weights, since optimizers may modify them in place
+        self._rho_vector = [np.array(rho) for rho in rho_vector]
+        if beta:
+            self._beta = beta
 
         self.sim.reset_meep()
         self.current_state = "INIT"
