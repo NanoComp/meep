@@ -738,6 +738,7 @@ class TestLoadDump(ApproxComparisonTestCase):
                     is_integer = name.startswith("num_") or name in (
                         "t",
                         "gv_nums",
+                        "gv_owners",
                         "sigma_cd",
                     )
                     if is_integer or not mp.is_single_precision():
@@ -885,6 +886,107 @@ class TestLoadDump(ApproxComparisonTestCase):
         self._assert_same_fields(at_end, sim3)
         hz = sim3.get_array(component=mp.Hz, center=mp.Vector3(), size=sim3.cell_size)
         self.assertGreater(np.max(np.abs(hz)), 0)
+
+    # Data in a single file is ordered by process, so it was loaded into the
+    # wrong chunks if the chunk layout file did not also restore the owners of
+    # the chunks (issue #2628).
+    def _chunk_layout_sim(self, chunk_layout=None):
+        sim = mp.Simulation(
+            resolution=10,
+            cell_size=mp.Vector3(5, 4),
+            boundary_layers=[mp.PML(0.7)],
+            sources=[
+                mp.Source(
+                    mp.GaussianSource(1, fwidth=0.5),
+                    component=mp.Ez,
+                    center=mp.Vector3(-0.4, 0.3),
+                )
+            ],
+            chunk_layout=chunk_layout,
+        )
+        # asymmetric, so that exchanging the data of two chunks matters
+        side = mp.FluxRegion(center=mp.Vector3(1.2, 0.2), size=mp.Vector3(0, 2))
+        top = mp.FluxRegion(center=mp.Vector3(0.1, 1), size=mp.Vector3(2.8, 0))
+        flux = sim.add_flux(1, 0.2, 3, side, top)
+        near2far = sim.add_near2far(
+            1,
+            0.2,
+            3,
+            *(mp.Near2FarRegion(center=r.center, size=r.size) for r in (side, top)),
+        )
+        force = sim.add_force(
+            1,
+            0.2,
+            3,
+            mp.ForceRegion(center=side.center, size=side.size, direction=mp.X),
+        )
+        sim.init_sim()
+        return sim, flux, near2far, force
+
+    def _monitor_results(self, sim, flux, near2far, force):
+        return [
+            np.array(mp.get_fluxes(flux)),
+            np.array(sim.get_farfield(near2far, mp.Vector3(30, 20))),
+            np.array(mp.get_forces(force)),
+        ]
+
+    def test_load_monitors_chunk_layout_file(self):
+        dump_dirname = self._gv_dump_dir("test_load_monitors_chunk_layout_file")
+        layout_fname = os.path.join(dump_dirname, "layout.h5")
+
+        sim1, *monitors1 = self._chunk_layout_sim()
+        sim1.use_output_directory(dump_dirname)
+        sim1.run(until=12)
+        sim1.dump_chunk_layout(layout_fname)
+        sim1.save_flux("flux", monitors1[0])
+        sim1.save_near2far("near2far", monitors1[1])
+        sim1.save_force("force", monitors1[2])
+        expected = self._monitor_results(sim1, *monitors1)
+
+        sim2, *monitors2 = self._chunk_layout_sim(layout_fname)
+        self.assertEqual(
+            list(sim1.structure.get_chunk_owners()),
+            list(sim2.structure.get_chunk_owners()),
+        )
+        sim2.use_output_directory(dump_dirname)
+        sim2.load_flux("flux", monitors2[0])
+        sim2.load_near2far("near2far", monitors2[1])
+        sim2.load_force("force", monitors2[2])
+        for ref, actual in zip(expected, self._monitor_results(sim2, *monitors2)):
+            self.assertGreater(np.max(np.abs(ref)), 0)
+            self.assertClose(ref, actual, epsilon=1e-5)
+
+    # Files from older versions of Meep do not contain the owners, and those
+    # from a run with another number of processes cannot be used as they are.
+    def test_chunk_layout_file_without_owners(self):
+        dump_dirname = self._gv_dump_dir("test_chunk_layout_without_owners")
+        layout_fname = os.path.join(dump_dirname, "layout.h5")
+        sim1 = self._chunk_layout_sim()[0]
+
+        def remove_owners(f):
+            del f["gv_owners"], f["num_processes"]
+
+        def change_num_processes(f):
+            f["num_processes"][0] += 1
+            f["gv_owners"][:] = mp.count_processors()
+
+        for change in (remove_owners, change_num_processes):
+            with self.subTest(change=change.__name__):
+                sim1.dump_chunk_layout(layout_fname)
+                if mp.am_master():
+                    with h5py.File(layout_fname, "r+") as f:
+                        change(f)
+                mp.all_wait()
+                sim2 = self._chunk_layout_sim(layout_fname)[0]
+                owners = list(sim2.structure.get_chunk_owners())
+                self.assertEqual(len(owners), len(sim1.structure.get_chunk_owners()))
+                self.assertEqual(
+                    owners,
+                    [
+                        i * mp.count_processors() // len(owners)
+                        for i in range(len(owners))
+                    ],
+                )
 
 
 if __name__ == "__main__":

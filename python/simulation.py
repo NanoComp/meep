@@ -2518,7 +2518,10 @@ class Simulation:
 
     def dump_chunk_layout(self, fname: str = None):
         """
-        Dumps the chunk layout to file `fname`.
+        Dumps the chunk layout to file `fname`. The file also records which process owns each chunk.
+        The owners are restored when the layout is loaded with the same number of processes, which
+        is necessary for loading flux, near-to-far, or force data or a single-file dump of the
+        structure or fields that was saved with this layout.
         """
         if self.structure is None:
             raise ValueError(
