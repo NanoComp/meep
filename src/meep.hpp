@@ -1835,6 +1835,7 @@ public:
   void update_eh(field_type ft, bool skip_w_components = false);
 
   volume total_volume(void) const;
+  grid_volume padded_user_volume() const;
 
   // fields_dump.cpp
   // Dump fields to specified file. If 'single_parallel_file'

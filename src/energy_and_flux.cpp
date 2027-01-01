@@ -43,9 +43,9 @@ double fields_chunk::count_volume(component c) {
   return vol;
 }
 
-double fields::total_energy() { return energy_in_box(user_volume.surroundings()); }
+double fields::total_energy() { return energy_in_box(padded_user_volume().surroundings()); }
 
-double fields::field_energy() { return field_energy_in_box(user_volume.surroundings()); }
+double fields::field_energy() { return field_energy_in_box(padded_user_volume().surroundings()); }
 
 double fields::energy_in_box(const volume &where) {
   return thermo_energy_in_box(where) + field_energy_in_box(where);
