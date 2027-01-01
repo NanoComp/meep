@@ -60,7 +60,20 @@ jobs:
       # TSan fails with "unexpected memory mapping" (or a segfault) under the
       # runner's default ASLR entropy. This must precede the build, which runs
       # the instrumented sphere_quad program to generate src/sphere-quad.h.
-      run: sudo sysctl vm.mmap_rnd_bits=28
+      run: |
+        sudo sysctl vm.mmap_rnd_bits=28
+        # Diagnostics: check that a trivial TSan program (with and without
+        # OpenMP) runs, with this ASLR setting and with ASLR disabled.
+        uname -r
+        sysctl vm.mmap_rnd_bits kernel.randomize_va_space
+        clang --version | head -n 1
+        printf 'int main() { return 0; }\n' > /tmp/tsan_check.c
+        for flags in "" "-fopenmp"; do
+          clang -fsanitize=thread ${flags} /tmp/tsan_check.c -o /tmp/tsan_check || continue
+          /tmp/tsan_check && echo "TSan ${flags}: ok" || echo "TSan ${flags}: exit $?"
+          setarch "$(uname -m)" -R /tmp/tsan_check && echo "TSan ${flags} without ASLR: ok" \
+            || echo "TSan ${flags} without ASLR: exit $?"
+        done
     - name: configure
       run: |
         ./configure \
