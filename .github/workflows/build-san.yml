@@ -25,6 +25,7 @@ jobs:
           # clang (rather than gcc) so that OpenMP uses LLVM's libomp, whose
           # Archer tool tells TSan about OpenMP synchronization; libgomp is not
           # TSan-aware and yields false positives at every parallel region.
+          #
           # FLIBS is given explicitly because configure otherwise derives it from
           # a gfortran link with LDFLAGS=-fsanitize=thread, which adds GCC's
           # libtsan to every program alongside clang's TSan runtime, and two TSan
@@ -61,9 +62,9 @@ jobs:
       run: autoreconf -if
     - name: Set up ThreadSanitizer runtime
       if: matrix.sanitizer == 'thread'
-      # TSan fails with "unexpected memory mapping" (or a segfault) under the
-      # runner's default ASLR entropy. This must precede the build, which runs
-      # the instrumented sphere_quad program to generate src/sphere-quad.h.
+      # TSan fails at startup ("unexpected memory mapping") under the runner's
+      # default ASLR entropy. This must precede the build, which runs the
+      # instrumented sphere_quad program to generate src/sphere-quad.h.
       run: sudo sysctl vm.mmap_rnd_bits=28
     - name: configure
       run: |
@@ -94,7 +95,9 @@ jobs:
         echo "OMP_NUM_THREADS=2" >> $GITHUB_ENV
         # verbose=1 logs whether Archer was loaded by the OpenMP runtime
         echo "ARCHER_OPTIONS=verbose=1" >> $GITHUB_ENV
-        echo "TSAN_OPTIONS=second_deadlock_stack=1" >> $GITHUB_ENV
+        # ignore_noninstrumented_modules=1 (as Archer recommends) because the
+        # OpenMP runtime is not instrumented; Meep's own code is still checked.
+        echo "TSAN_OPTIONS=second_deadlock_stack=1 ignore_noninstrumented_modules=1" >> $GITHUB_ENV
     - name: Run sanitizer
       run: make -j$(nproc) check
     - name: Archive test logs
