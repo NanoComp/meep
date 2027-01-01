@@ -37,9 +37,11 @@ double targets(const vec &pt) {
 }
 
 #if MEEP_SINGLE
-static const double tol = 1e-3, thresh = 1e-3;
+static const double tol = 1e-3, thresh = 1e-3, abs_tol = 0;
 #else
-static const double tol = 1e-9, thresh = 1e-15;
+// abs_tol: absolute tolerance for the roundoff that depends on the chunk boundaries
+// (the fields here are of order 1)
+static const double tol = 1e-9, thresh = 1e-15, abs_tol = 1e-12;
 #endif
 
 int compare(double a, double b, const char *n) {
@@ -56,7 +58,7 @@ int compare_point(fields &f1, fields &f2, const vec &p) {
     component c = (component)i;
     if (f1.gv.has_field(c)) {
       complex<double> v1 = f1.get_field(c, p), v2 = f2.get_field(c, p);
-      if (abs(v1 - v2) > tol * abs(v2) && abs(v2) > thresh) {
+      if (abs(v1 - v2) > tol * abs(v2) + abs_tol && abs(v2) > thresh) {
         master_printf("%s differs:  %g %g out of %g %g\n", component_name(c), real(v2 - v1),
                       imag(v2 - v1), real(v2), imag(v2));
         master_printf("This comes out to a fractional error of %g\n", abs(v1 - v2) / abs(v2));
