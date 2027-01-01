@@ -64,21 +64,7 @@ jobs:
       # TSan fails with "unexpected memory mapping" (or a segfault) under the
       # runner's default ASLR entropy. This must precede the build, which runs
       # the instrumented sphere_quad program to generate src/sphere-quad.h.
-      run: |
-        sudo sysctl vm.mmap_rnd_bits=28
-        # Diagnostics: check that a trivial TSan program (with and without
-        # OpenMP) runs, with this ASLR setting and with ASLR disabled.
-        uname -r
-        # (vm.mmap_rnd_bits is only readable by root)
-        sudo sysctl vm.mmap_rnd_bits kernel.randomize_va_space
-        clang --version | head -n 1
-        printf 'int main() { return 0; }\n' > /tmp/tsan_check.c
-        for flags in "" "-fopenmp"; do
-          clang -fsanitize=thread ${flags} /tmp/tsan_check.c -o /tmp/tsan_check || continue
-          /tmp/tsan_check && echo "TSan ${flags}: ok" || echo "TSan ${flags}: exit $?"
-          setarch "$(uname -m)" -R /tmp/tsan_check && echo "TSan ${flags} without ASLR: ok" \
-            || echo "TSan ${flags} without ASLR: exit $?"
-        done
+      run: sudo sysctl vm.mmap_rnd_bits=28
     - name: configure
       run: |
         ./configure \
@@ -89,18 +75,6 @@ jobs:
           ${{ matrix.configure-options }}
     - name: make
       run: make -j$(nproc)
-    - name: Diagnose a crash of the instrumented sphere_quad
-      if: failure() && matrix.sanitizer == 'thread'
-      # sphere_quad is linked with all of $(LIBS), so a library constructor
-      # (e.g., OpenBLAS starting its thread pool) runs before main().
-      run: |
-        ldd src/sphere_quad
-        update-alternatives --display libblas.so.3-x86_64-linux-gnu || true
-        update-alternatives --display liblapack.so.3-x86_64-linux-gnu || true
-        TSAN_OPTIONS=verbosity=1 src/sphere_quad > /dev/null || echo "sphere_quad: exit $?"
-        sudo apt-get install -y gdb
-        # the backtrace of the crash (the program's own output is discarded)
-        gdb -batch -ex 'run > /dev/null' -ex bt src/sphere_quad
     - name: Set up Archer for ThreadSanitizer
       if: matrix.sanitizer == 'thread'
       # Only for the tests: Archer is loaded into every OpenMP program, so it
@@ -108,7 +82,7 @@ jobs:
       # LLVM as clang (the runner has several LLVM versions installed).
       run: |
         LLVM_PREFIX=$(dirname "$(dirname "$(readlink -f "$(command -v clang)")")")
-        ARCHER="${LLVM_PERFIX}/lib/libarcher.so"
+        ARCHER="${LLVM_PREFIX}/lib/libarcher.so"
         if [ ! -e "${ARCHER}" ]; then
           echo "::error::${ARCHER} not found; TSan would report OpenMP false positives"
           exit 1
