@@ -85,6 +85,18 @@ jobs:
           ${{ matrix.configure-options }}
     - name: make
       run: make -j$(nproc)
+    - name: Diagnose a crash of the instrumented sphere_quad
+      if: failure() && matrix.sanitizer == 'thread'
+      # sphere_quad is linked with all of $(LIBS), so a library constructor
+      # (e.g., OpenBLAS starting its thread pool) runs before main().
+      run: |
+        ldd src/sphere_quad
+        update-alternatives --display libblas.so.3-x86_64-linux-gnu || true
+        update-alternatives --display liblapack.so.3-x86_64-linux-gnu || true
+        TSAN_OPTIONS=verbosity=1 src/sphere_quad > /dev/null || echo "sphere_quad: exit $?"
+        sudo apt-get install -y gdb
+        # the backtrace of the crash (the program's own output is discarded)
+        gdb -batch -ex 'run > /dev/null' -ex bt src/sphere_quad
     - name: Set up Archer for ThreadSanitizer
       if: matrix.sanitizer == 'thread'
       # Only for the tests: Archer is loaded into every OpenMP program, so it
