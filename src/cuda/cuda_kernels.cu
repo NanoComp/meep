@@ -739,25 +739,22 @@ template <int MODE>
 __device__ __forceinline__ void pol_point(const pol_desc &D, int i1, int i2, int i3) {
   const ptrdiff_t i = loop_index(D.loop, i1, i2, i3);
   real *__restrict__ p = D.p;
-  real *__restrict__ pp = D.pp;
+  real *__restrict__ dp = D.dp;
   const real *__restrict__ w = D.w;
   const real *__restrict__ s = D.s;
   if (MODE == POL_ISO) {
-    const real pcur = p[i];
-    p[i] =
-        D.gamma1inv * (pcur * D.two_minus_denom - D.gamma1 * pp[i] + D.omega0dtsqr * (s[i] * w[i]));
-    pp[i] = pcur;
+    dp[i] += D.drive * (s[i] * w[i]) - D.restoring * p[i] - D.damping * dp[i];
+    p[i] += dp[i];
   }
   else if (s[i] != 0) { // as update_P: see the comment there
-    const real pcur = p[i];
     if (MODE == POL_OFFDIAG1)
-      p[i] = D.gamma1inv * (pcur * D.two_minus_denom - D.gamma1 * pp[i] +
-                            D.omega0dtsqr * (s[i] * w[i] + offdiag(D.s1, D.w1, i, D.is1, D.is)));
+      dp[i] += D.drive * (s[i] * w[i] + offdiag(D.s1, D.w1, i, D.is1, D.is)) -
+               D.restoring * p[i] - D.damping * dp[i];
     else
-      p[i] = D.gamma1inv * (pcur * D.two_minus_denom - D.gamma1 * pp[i] +
-                            D.omega0dtsqr * (s[i] * w[i] + offdiag(D.s1, D.w1, i, D.is1, D.is) +
-                                             offdiag(D.s2, D.w2, i, D.is2, D.is)));
-    pp[i] = pcur;
+      dp[i] += D.drive * (s[i] * w[i] + offdiag(D.s1, D.w1, i, D.is1, D.is) +
+                           offdiag(D.s2, D.w2, i, D.is2, D.is)) -
+               D.restoring * p[i] - D.damping * dp[i];
+    p[i] += dp[i];
   }
 }
 

@@ -230,11 +230,10 @@ void launch_edhb(const tiled_launch &l, cudaStream_t stream);
    (s1 and s2).  The coefficients are computed on the host as update_P computes them. */
 enum { POL_ISO = 0, POL_OFFDIAG1 = 1, POL_OFFDIAG2 = 2 };
 struct pol_desc {
-  real *p, *pp;
+  real *p, *dp; // P and its last increment
   const real *w, *w1, *w2, *s, *s1, *s2;
   ptrdiff_t is, is1, is2;
-  real gamma1inv, gamma1, omega0dtsqr,
-      two_minus_denom; // two_minus_denom = 2 - omega0dtsqr_denom
+  real damping, drive, restoring;
   loop_geom loop;
   int variant;
   tile_geom tile;
@@ -312,7 +311,7 @@ void launch_mlevel_p(const tiled_launch &l, cudaStream_t stream);
 /* Sparse polarizations (cuda_pols.cu): the P arrays of the polarizations of one chunk,
    component and cmp at the n points of a set, of which the first n_owned are owned. */
 struct sparse_pol { // one polarization of a set: update_P's coefficients and sigma
-  real gamma1inv, gamma1, omega0dtsqr, two_minus_denom;
+  real damping, drive, restoring;
   int variant;                       // POL_ISO, POL_OFFDIAG1 or POL_OFFDIAG2
   const real *s;                     // n_owned diagonal sigma values, or NULL: no update
   const real *s1a, *s1b, *s2a, *s2b; // off-diagonal sigma at the points i and i + is
@@ -322,7 +321,7 @@ struct sparse_pol { // one polarization of a set: update_P's coefficients and si
 struct sparse_set {
   const ptrdiff_t *idx; // n points
   unsigned n, n_owned;
-  real *p, *pp;  // P and P_prev, npol x n
+  real *p, *dp;  // P and its last increment, npol x n
   const real *w; // W (dense)
   ptrdiff_t is;
   const sparse_pol *pols;

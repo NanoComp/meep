@@ -511,12 +511,8 @@ void cuda_backend::build_chunk_plan(fields &f) {
         }
         const lorentzian_susceptibility *ls = static_cast<const lorentzian_susceptibility *>(a->s);
         const lorentzian_data *ld = static_cast<const lorentzian_data *>(a->data);
-        const real omega_0 = ls->get_omega_0(), gamma = ls->get_gamma(), dt = fc->dt;
-        // the coefficients exactly as update_P computes them
-        const real omega2pi = 2 * pi * omega_0, g2pi = gamma * 2 * pi;
-        const real omega0dtsqr = omega2pi * omega2pi * dt * dt;
-        const real gamma1inv = 1 / (1 + g2pi * dt / 2), gamma1 = (1 - g2pi * dt / 2);
-        const real omega0dtsqr_denom = ls->get_no_omega_0_denominator() ? 0 : omega0dtsqr;
+        const lorentzian_coefficients coeff(ls->get_omega_0(), ls->get_gamma(), fc->dt,
+                                            ls->get_no_omega_0_denominator());
         FOR_COMPONENTS(c) for (int cmp = 0; cmp < 2; cmp++) {
           if (!ld->P[c][cmp]) continue;
           const realnum *w = W[c][cmp], *s0 = ls->sigma[c][component_direction(c)];
@@ -543,17 +539,16 @@ void cuda_backend::build_chunk_plan(fields &f) {
           pol_desc pd;
           memset(&pd, 0, sizeof(pd));
           pd.p = field(ld->P[c][cmp]);
-          pd.pp = field(ld->P_prev[c][cmp]);
+          pd.dp = field(ld->dP[c][cmp]);
           pd.w = field(w);
           pd.s = mat(s0);
           pd.is = is;
           pd.variant = s1 && s2 ? POL_OFFDIAG2 : s1 ? POL_OFFDIAG1 : POL_ISO;
           if (s1) pd.w1 = field(w1), pd.s1 = mat(s1), pd.is1 = is1;
           if (s1 && s2) pd.w2 = field(w2), pd.s2 = mat(s2), pd.is2 = is2;
-          pd.gamma1inv = gamma1inv;
-          pd.gamma1 = gamma1;
-          pd.omega0dtsqr = omega0dtsqr;
-          pd.two_minus_denom = 2 - omega0dtsqr_denom;
+          pd.damping = coeff.damping;
+          pd.drive = coeff.drive;
+          pd.restoring = coeff.restoring;
           pd.loop = make_loop_geom(gv, gv.little_owned_corner(c), gv.big_corner());
           pol_host[h].push_back(pd);
         }

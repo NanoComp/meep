@@ -18,15 +18,14 @@
 /* Sparse polarizations and f_minus_p in place.
 
    A Lorentzian polarization P is driven by sigma * W: at the points where sigma is zero and P
-   and P_prev are zero, update_P leaves them zero, and subtract_P leaves D - P equal to D.  So
+   and dP are zero, update_P leaves them zero, and subtract_P leaves D - P equal to D.  So
    the backend stores the P arrays of the polarizations of one chunk, component and cmp (a
    "set") only at the points where they can be nonzero: the owned points where some
-   polarization's sigma is nonzero, the points where P or P_prev is nonzero when the plan is
+   polarization's sigma is nonzero, the points where P or dP is nonzero when the plan is
    built, and the points that the boundary exchange reads or writes (fields::step_boundaries
    copies P between chunks).  The update of all the polarizations of a set is one pass over
-   its owned points, which reads W once.  (The argument needs update_P to map P = P_prev = 0
-   to +0 exactly, which holds when 1 / (1 + gamma dt / 2) > 0 and 2 - omega0^2 dt^2 >= 0, as
-   for every stable polarization; others use dense arrays.)
+   its owned points, which reads W once.  (The argument needs update_P to map P = dP = 0
+   to +0 exactly, which holds for finite coefficients; others use dense arrays.)
 
    update_eh then needs f_minus_p = D - P_1 - P_2 ... (minus integrated sources) only at the
    points of the sets and of integrated sources: elsewhere it equals D.  Instead of dense
@@ -36,8 +35,8 @@
    applies to every chunk and field type whose polarizations are all sparse (or that has none,
    only integrated sources); others keep dense f_minus_p arrays.
 
-   The host P arrays are the reference across plan changes: the plan downloads the device
-   values into them before it rebuilds the sets, and uploads them into the new sets.
+   The host P and dP arrays are the reference across plan changes: the plan downloads the
+   device values into them before it rebuilds the sets, and uploads them into the new sets.
 
    MEEP_GPU_SPARSE=0 disables both (dense polarizations and f_minus_p arrays everywhere). */
 
@@ -45,6 +44,7 @@
 #include <string.h>
 
 #include <algorithm>
+#include <cmath>
 #include <set>
 #include <typeinfo>
 
@@ -71,12 +71,11 @@ __global__ void __launch_bounds__(BLOCK)
     const sparse_pol &q = S.pols[k];
     if (!q.s) continue;
     real *__restrict__ p = S.p + size_t(k) * S.n + t;
-    real *__restrict__ pp = S.pp + size_t(k) * S.n + t;
+    real *__restrict__ dp = S.dp + size_t(k) * S.n + t;
     const real s = q.s[t];
     if (q.variant == POL_ISO) {
-      const real pcur = *p;
-      *p = q.gamma1inv * (pcur * q.two_minus_denom - q.gamma1 * *pp + q.omega0dtsqr * (s * wi));
-      *pp = pcur;
+      *dp += q.drive * (s * wi) - q.restoring * *p - q.damping * *dp;
+      *p += *dp;
     }
     else if (s != 0) { // as update_P
       const ptrdiff_t is = S.is;
@@ -91,9 +90,8 @@ __global__ void __launch_bounds__(BLOCK)
         drive = drive + real(0.25) * ((w2[i] + w2[i - is2]) * q.s2a[t] +
                                       (w2[i + is] + w2[(i + is) - is2]) * q.s2b[t]);
       }
-      const real pcur = *p;
-      *p = q.gamma1inv * (pcur * q.two_minus_denom - q.gamma1 * *pp + q.omega0dtsqr * drive);
-      *pp = pcur;
+      *dp += q.drive * drive - q.restoring * *p - q.damping * *dp;
+      *p += *dp;
     }
   }
 }
@@ -154,12 +152,11 @@ bool cuda_backend::sparse_pols(const fields_chunk *fc, field_type ft) {
   for (const polarization_state *p : pols) {
     if (typeid(*p->s) != typeid(lorentzian_susceptibility)) return false;
     const lorentzian_susceptibility *s = static_cast<const lorentzian_susceptibility *>(p->s);
-    const real omega_0 = s->get_omega_0(), gamma = s->get_gamma(), dt = fc->dt;
-    const real omega2pi = 2 * pi * omega_0, g2pi = gamma * 2 * pi;
-    const real omega0dtsqr = omega2pi * omega2pi * dt * dt;
-    const real gamma1inv = 1 / (1 + g2pi * dt / 2);
-    const real omega0dtsqr_denom = s->get_no_omega_0_denominator() ? 0 : omega0dtsqr;
-    if (!(gamma1inv > 0) || !(2 - omega0dtsqr_denom >= 0)) return false;
+    const lorentzian_coefficients coeff(s->get_omega_0(), s->get_gamma(), fc->dt,
+                                        s->get_no_omega_0_denominator());
+    if (!std::isfinite(coeff.damping) || !std::isfinite(coeff.drive) ||
+        !std::isfinite(coeff.restoring))
+      return false;
   }
   return true;
 }
@@ -204,16 +201,16 @@ static set<const void *> alive_data(const fields &f) {
   return alive;
 }
 
-// device P values -> host P arrays (zero outside the sets)
+// device P and dP values -> host arrays (zero outside the sets)
 void cuda_backend::download_pols(fields &f) {
   // (with an upload pending, the host arrays are newer)
   if (pol_sets.empty() || (pending_upload & BACKEND_FIELDS)) return;
   check(cudaStreamSynchronize(stream), "download");
-  vector<real> p(pol_p.size()), pp(pol_pp.size());
+  vector<real> p(pol_p.size()), dp(pol_dp.size());
   if (p.size()) {
     check(cudaMemcpy(p.data(), pol_p.data(), p.size() * sizeof(real), cudaMemcpyDeviceToHost),
           "download");
-    check(cudaMemcpy(pp.data(), pol_pp.data(), pp.size() * sizeof(real), cudaMemcpyDeviceToHost),
+    check(cudaMemcpy(dp.data(), pol_dp.data(), dp.size() * sizeof(real), cudaMemcpyDeviceToHost),
           "download");
   }
   const set<const void *> alive = alive_data(f);
@@ -221,13 +218,13 @@ void cuda_backend::download_pols(fields &f) {
     if (!set_alive(f, alive, S.data)) continue;
     const size_t n = S.idx.size();
     for (size_t k = 0; k < S.data.size(); k++) {
-      realnum *hp = S.data[k]->P[S.c][S.cmp], *hpp = S.data[k]->P_prev[S.c][S.cmp];
+      realnum *hp = S.data[k]->P[S.c][S.cmp], *hdp = S.data[k]->dP[S.c][S.cmp];
       memset(hp, 0, S.ntot * sizeof(realnum));
-      memset(hpp, 0, S.ntot * sizeof(realnum));
-      const real *dp = p.data() + S.offset + k * n, *dpp = pp.data() + S.offset + k * n;
+      memset(hdp, 0, S.ntot * sizeof(realnum));
+      const real *values = p.data() + S.offset + k * n, *increments = dp.data() + S.offset + k * n;
       for (size_t t = 0; t < n; t++) {
-        hp[S.idx[t]] = dp[t];
-        hpp[S.idx[t]] = dpp[t];
+        hp[S.idx[t]] = values[t];
+        hdp[S.idx[t]] = increments[t];
       }
     }
   }
@@ -244,7 +241,7 @@ void cuda_backend::build_pol_plan(fields &f) {
   }
 
   // host images of the device storage: offsets until the device arrays exist
-  vector<real> p_host, pp_host, sigma_host;
+  vector<real> p_host, dp_host, sigma_host;
   vector<ptrdiff_t> idx_host;
   vector<int> pos_host;
   vector<sparse_pol> params_host;
@@ -257,7 +254,7 @@ void cuda_backend::build_pol_plan(fields &f) {
   vector<size_t> set_of[2]; // the pol_sets index of each sparse_sets[h] entry
 
   /* First the state of every point of every set: owned points where some polarization's sigma
-     is nonzero, and points where P or P_prev is nonzero, are live; P stays exactly zero at the
+     is nonzero, and points where P or dP is nonzero, are live; P stays exactly zero at the
      other owned points (ZERO_OWNED), and the other not-owned points get their values from the
      boundary exchange.  state_of: the state vector of each P array, with its length. */
   enum { ZERO_OWNED = 0, LIVE_OWNED = 1, LIVE_NOTOWNED = 2, ZERO_NOTOWNED = 3 };
@@ -293,7 +290,7 @@ void cuda_backend::build_pol_plan(fields &f) {
         for (const polarization_state *p : K) {
           const lorentzian_data *d = static_cast<const lorentzian_data *>(p->data);
           if (d->ntot != ntot) meep::abort("GPU backend: polarization data of a wrong size");
-          const realnum *a = d->P[c][cmp], *b = d->P_prev[c][cmp];
+          const realnum *a = d->P[c][cmp], *b = d->dP[c][cmp];
           for (size_t i = 0; i < ntot; i++)
             if (a[i] != 0 || b[i] != 0 || signbit(a[i]) || signbit(b[i]))
               state[i] = state[i] == ZERO_NOTOWNED || state[i] == LIVE_NOTOWNED ? LIVE_NOTOWNED
@@ -339,7 +336,7 @@ void cuda_backend::build_pol_plan(fields &f) {
           S.data.push_back(d);
         }
         /* the points: those where P can be nonzero (live), and the others where
-           the boundary exchange reads or writes P (P_prev is never exchanged).  Of the latter,
+           the boundary exchange reads or writes P (dP is never exchanged).  Of the latter,
            an incoming point is live too unless it is a plain copy of a point that stays zero. */
         const direction dc = component_direction(c);
         const vector<char> &state = states[state_of.at(S.data[0]->P[c][cmp]).first];
@@ -410,13 +407,13 @@ void cuda_backend::build_pol_plan(fields &f) {
           S.lookup.push_back(make_pair(S.idx[t], unsigned(t)));
         sort(S.lookup.begin(), S.lookup.end());
 
-        // storage: P and P_prev (npol x n) from the host arrays
+        // storage: P and dP (npol x n) from the host arrays
         S.offset = p_host.size();
         for (const lorentzian_data *d : S.data) {
-          const realnum *a = d->P[c][cmp], *b = d->P_prev[c][cmp];
+          const realnum *a = d->P[c][cmp], *b = d->dP[c][cmp];
           for (size_t t = 0; t < n; t++) {
             p_host.push_back(a[S.idx[t]]);
-            pp_host.push_back(b[S.idx[t]]);
+            dp_host.push_back(b[S.idx[t]]);
           }
         }
         set_offsets o = {idx_host.size(), sigma_host.size()};
@@ -441,17 +438,13 @@ void cuda_backend::build_pol_plan(fields &f) {
         };
         for (const polarization_state *p : K) {
           const lorentzian_susceptibility *s = static_cast<const lorentzian_susceptibility *>(p->s);
-          const real omega_0 = s->get_omega_0(), gamma = s->get_gamma(), dt = fc->dt;
-          const real omega2pi = 2 * pi * omega_0, g2pi = gamma * 2 * pi;
-          const real omega0dtsqr = omega2pi * omega2pi * dt * dt;
-          const real gamma1inv = 1 / (1 + g2pi * dt / 2), gamma1 = (1 - g2pi * dt / 2);
-          const real omega0dtsqr_denom = s->get_no_omega_0_denominator() ? 0 : omega0dtsqr;
+          const lorentzian_coefficients coeff(s->get_omega_0(), s->get_gamma(), fc->dt,
+                                              s->get_no_omega_0_denominator());
           sparse_pol q;
           memset(&q, 0, sizeof(q));
-          q.gamma1inv = gamma1inv;
-          q.gamma1 = gamma1;
-          q.omega0dtsqr = omega0dtsqr;
-          q.two_minus_denom = 2 - omega0dtsqr_denom;
+          q.damping = coeff.damping;
+          q.drive = coeff.drive;
+          q.restoring = coeff.restoring;
           const realnum *w = W[c][cmp], *s0 = s->sigma[c][dc];
           if (w && s0) { // as update_P (else P is not updated)
             direction d1 = cycle_direction(gv.dim, dc, 1);
@@ -544,7 +537,7 @@ void cuda_backend::build_pol_plan(fields &f) {
 
   // device storage, then the pointers
   pol_p.assign(p_host);
-  pol_pp.assign(pp_host);
+  pol_dp.assign(dp_host);
   pol_sigma.assign(sigma_host);
   pol_idx.assign(idx_host);
   patch_pos.assign(pos_host);
@@ -564,7 +557,7 @@ void cuda_backend::build_pol_plan(fields &f) {
       const pol_set &S = pol_sets[k];
       ds.pols = pol_params.data() + size_t(ds.pols);
       ds.p = pol_p.data() + S.offset;
-      ds.pp = pol_pp.data() + S.offset;
+      ds.dp = pol_dp.data() + S.offset;
       ds.idx = pol_idx.data() + so[k].idx;
     }
   for (int h = 0; h < 2; h++)
