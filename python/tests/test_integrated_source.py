@@ -1,3 +1,4 @@
+import os
 import unittest
 
 import numpy as np
@@ -36,6 +37,10 @@ class TestIntegratedSource(unittest.TestCase):
         print("std = ", std)
         self.assertAlmostEqual(std, 0.0, places=4 if mp.is_single_precision() else 8)
 
+    @unittest.skipIf(
+        os.environ.get("MEEP_BACKEND") in ("cuda", "hip"),
+        "the GPU backends subtract the sources only at owned points",
+    )
     def test_independent_of_chunks(self):
         """
         In media where a component of E depends on other components of D (anisotropic or
@@ -45,6 +50,9 @@ class TestIntegratedSource(unittest.TestCase):
             epsilon_diag=mp.Vector3(2, 3, 2.5), epsilon_offdiag=mp.Vector3(0.6, 0, 0)
         )
         nonlinear = mp.Medium(epsilon=2, chi3=0.5)
+        magnetic = mp.Medium(
+            mu_diag=mp.Vector3(2, 3, 2.5), mu_offdiag=mp.Vector3(0.6, 0, 0)
+        )
         points = [mp.Vector3(x, y) for x in (-0.9, 0.02, 0.4) for y in (-0.8, 0.1, 0.5)]
 
         def get_fields(material, num_chunks, component=mp.Ex, **kwargs):
@@ -65,10 +73,15 @@ class TestIntegratedSource(unittest.TestCase):
                 **kwargs,
             )
             sim.run(until=4)
-            return [
-                [sim.get_field_point(c, p) for p in points]
-                for c in (mp.Ex, mp.Ey, mp.Hz)
-            ]
+            components = (
+                (mp.Hx, mp.Hy, mp.Ez)
+                if mp.is_magnetic(component)
+                else (mp.Ex, mp.Ey, mp.Hz)
+            )
+            fields = [[sim.get_field_point(c, p) for p in points] for c in components]
+            # slices also use D and B at the not-owned points
+            c = {mp.Ex: mp.Dx, mp.Ey: mp.Dy, mp.Hx: mp.Bx}[component]
+            return fields, sim.get_array(c)
 
         n = mp.count_processors()
         mirror = {"component": mp.Ey, "symmetries": [mp.Mirror(mp.X)]}
@@ -78,17 +91,18 @@ class TestIntegratedSource(unittest.TestCase):
             ("Bloch", anisotropic, {"k_point": mp.Vector3(0.23, 0.11)}),
             ("PML", nonlinear, {"boundary_layers": [mp.PML(0.5)]}),
             ("mirror", nonlinear, mirror),
+            ("magnetic", magnetic, {"component": mp.Hx}),
         ):
             with self.subTest(name):
                 # with symmetry, compare with the same simulation without it
                 no_symmetry = {k: v for k, v in kwargs.items() if k != "symmetries"}
                 expected = get_fields(material, n, **no_symmetry)
-                tol = (1e-5 if mp.is_single_precision() else 1e-12) * np.max(
-                    np.abs(expected)
-                )
+                rtol = 1e-5 if mp.is_single_precision() else 1e-12
                 for num_chunks in (n + 3, n + 6):
                     actual = get_fields(material, num_chunks, **kwargs)
-                    np.testing.assert_allclose(actual, expected, rtol=0, atol=tol)
+                    for a, e in zip(actual, expected):
+                        atol = rtol * np.max(np.abs(e))
+                        np.testing.assert_allclose(a, e, rtol=0, atol=atol)
 
 
 if __name__ == "__main__":

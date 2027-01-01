@@ -21,6 +21,7 @@
 #include <limits>
 #include <memory>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <stdio.h>
@@ -1611,6 +1612,8 @@ public:
   // update_eh.cpp
   bool needs_W_prev(component c) const;
   bool update_eh(field_type ft, bool skip_w_components = false);
+  void subtract_integrated_sources(field_type ft,
+                                   std::vector<std::pair<realnum *, realnum> > &saved);
 
   bool alloc_f(component c);
   void figure_out_step_plan();
@@ -2344,6 +2347,9 @@ private:
   void prepare_update_eh(field_type ft);
   void prepare_update_pols(field_type ft);
   void prepare_eh_tiling(field_type ft);
+  bool has_integrated_sources(field_type ft);
+  bool integrated_sources[2];             // result of has_integrated_sources for D and B ...
+  unsigned long integrated_sources_epoch; // ... and the epochs.sources it belongs to
 
   // backend.cpp
   friend class fields_backend;
@@ -2378,8 +2384,6 @@ private:
                                            std::complex<double> kphase[8], int &ncopies) const;
   // fix_boundary_sources.cpp
   void fix_boundary_sources();
-  void update_not_owned_sources();
-  backend_epochs not_owned_sources_seen; // the epochs of the last update_not_owned_sources()
   // step.cpp
   void phase_material();
   void step_db(field_type ft);

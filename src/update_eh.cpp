@@ -30,12 +30,66 @@ void fields::update_eh(field_type ft, bool skip_w_components) {
 
   if (changed_materials) prepare_eh_tiling(ft);
 
+  /* Integrated sources (i.e. polarizations, not currents) are subtracted from D (B) before it is
+     exchanged between chunks, since non-diagonal chi1inv and chi3 also need the result at
+     not-owned points.  D itself does not include these sources, so it is restored below. */
+  const field_type ft2 = ft == E_stuff ? D_stuff : B_stuff;
+  const bool integrated = has_integrated_sources(ft2);
+  std::vector<std::pair<realnum *, realnum> > saved; // original values, in order of subtraction
+  if (integrated) {
+    if (changed_materials) prepare_update_eh(ft); // (H == B may need to be separated)
+    connect_chunks();
+    for (int i = 0; i < num_chunks; i++)
+      if (chunks[i]->is_mine()) chunks[i]->subtract_integrated_sources(ft2, saved);
+    step_boundaries(ft2);
+  }
+
   for (int i = 0; i < num_chunks; i++)
     if (chunks[i]->is_mine())
       if (chunks[i]->update_eh(ft, skip_w_components)) {
         chunk_connections_valid = false; // E/H allocated - reconnect chunks
         assert(changed_materials);
       }
+
+  if (integrated) {
+    for (auto it = saved.rbegin(); it != saved.rend(); ++it)
+      *it->first = it->second;
+    step_boundaries(ft2);
+  }
+}
+
+// Whether any process has integrated sources for ft = D_stuff or B_stuff.  Collective.
+bool fields::has_integrated_sources(field_type ft) {
+  if (chunks[0]->doing_solve_cw) return false; // sources are not used in the iterations
+  if (integrated_sources_epoch != epochs.sources) {
+    bool found[2] = {false, false};
+    for (int i = 0; i < num_chunks; i++)
+      for (int b = 0; b < 2; b++)
+        for (const src_vol &sv : chunks[i]->sources[b ? B_stuff : D_stuff])
+          found[b] = found[b] || sv.t()->is_integrated;
+    am_now_working_on(MpiAllTime);
+    for (int b = 0; b < 2; b++)
+      integrated_sources[b] = or_to_all(found[b]);
+    finished_working();
+    integrated_sources_epoch = epochs.sources;
+  }
+  return integrated_sources[ft == B_stuff];
+}
+
+void fields_chunk::subtract_integrated_sources(field_type ft,
+                                               std::vector<std::pair<realnum *, realnum> > &saved) {
+  for (const src_vol &sv : sources[ft])
+    if (sv.t()->is_integrated && f[sv.c][0]) {
+      const component c = field_type_component(ft, sv.c);
+      for (size_t j = 0; j < sv.num_points(); ++j) {
+        const complex<double> A = sv.dipole(j);
+        DOCMP {
+          realnum *fc = f[c][cmp] + sv.index_at(j);
+          saved.push_back({fc, *fc});
+          *fc -= (cmp) ? imag(A) : real(A);
+        }
+      }
+    }
 }
 
 void fields::prepare_update_eh(field_type ft) {
@@ -167,6 +221,7 @@ bool fields_chunk::update_eh(field_type ft, bool skip_w_components) {
 
   //////////////////////////////////////////////////////////////////////////
   // First, initialize f_minus_p to D - P, if necessary
+  // (integrated sources are already subtracted from D in fields::update_eh)
 
   FOR_FT_COMPONENTS(ft, ec) if (f[ec][0]) {
     component dc = field_type_component(ft2, ec);
@@ -178,21 +233,6 @@ bool fields_chunk::update_eh(field_type ft, bool skip_w_components) {
 
   for (polarization_state *p = pol[ft]; p; p = p->next)
     if (p->data) p->s->subtract_P(ft, f_minus_p, p->data);
-
-  //////////////////////////////////////////////////////////////////////////
-  // Next, subtract time-integrated sources (i.e. polarizations, not currents)
-
-  if (have_f_minus_p && !doing_solve_cw) {
-    for (const src_vol &sv : sources[ft2]) {
-      if (sv.t()->is_integrated && f[sv.c][0] && ft == type(sv.c)) {
-        component c = field_type_component(ft2, sv.c);
-        for (size_t j = 0; j < sv.num_points(); ++j) {
-          const complex<double> A = sv.dipole(j);
-          DOCMP { f_minus_p[c][cmp][sv.index_at(j)] -= (cmp) ? imag(A) : real(A); }
-        }
-      }
-    }
-  }
 
   //////////////////////////////////////////////////////////////////////////
   // Finally, compute E = chi1inv * D

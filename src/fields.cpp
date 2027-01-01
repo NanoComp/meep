@@ -67,6 +67,7 @@ fields::fields(structure *s, double m, double beta, bool zero_fields_near_cylori
   backend_suspended = backend_busy = false;
   allow_cpu_fallback = true;
   host_stale = device_stale = 0;
+  integrated_sources_epoch = ~0UL; // not known yet
   FOR_FIELD_TYPES(ft) {
     typedef realnum *realnum_ptr;
     comm_blocks[ft] = new realnum_ptr[num_chunks * num_chunks];
@@ -128,6 +129,7 @@ fields::fields(const fields &thef)
   backend_suspended = backend_busy = false;
   allow_cpu_fallback = thef.allow_cpu_fallback;
   host_stale = device_stale = 0;
+  integrated_sources_epoch = ~0UL; // not known yet
   FOR_FIELD_TYPES(ft) {
     typedef realnum *realnum_ptr;
     comm_blocks[ft] = new realnum_ptr[num_chunks * num_chunks];
