@@ -25,9 +25,13 @@ jobs:
           # clang (rather than gcc) so that OpenMP uses LLVM's libomp, whose
           # Archer tool tells TSan about OpenMP synchronization; libgomp is not
           # TSan-aware and yields false positives at every parallel region.
+          # FLIBS is given explicitly because configure otherwise derives it from
+          # a gfortran link with LDFLAGS=-fsanitize=thread, which adds GCC's
+          # libtsan to every program alongside clang's TSan runtime, and two TSan
+          # runtimes in one process crash at startup.
           - name-suffix: "TSAN"
             sanitizer: "thread"
-            configure-options: "--with-openmp CC=clang CXX=clang++ LD=clang++"
+            configure-options: "--with-openmp CC=clang CXX=clang++ LD=clang++ FLIBS='-lgfortran -lquadmath -lm'"
             debug-options: "-O1 -g1"
 
     steps:
