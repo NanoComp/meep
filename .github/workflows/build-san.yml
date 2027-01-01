@@ -65,7 +65,8 @@ jobs:
         # Diagnostics: check that a trivial TSan program (with and without
         # OpenMP) runs, with this ASLR setting and with ASLR disabled.
         uname -r
-        sysctl vm.mmap_rnd_bits kernel.randomize_va_space
+        # (vm.mmap_rnd_bits is only readable by root)
+        sudo sysctl vm.mmap_rnd_bits kernel.randomize_va_space
         clang --version | head -n 1
         printf 'int main() { return 0; }\n' > /tmp/tsan_check.c
         for flags in "" "-fopenmp"; do
