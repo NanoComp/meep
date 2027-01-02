@@ -353,7 +353,7 @@ void cuda_backend::to_host(realnum *h, const real *d, size_t n) {
 }
 
 // the arrays of the BACKEND_FIELDS scope, each once (H and B, or E and D, may share an array),
-// with the P and P_prev arrays of the polarizations the backend updates
+// with both state arrays of the polarizations the backend updates
 host_arrays cuda_backend::scope_field_arrays(const fields &f) {
   map<const realnum *, size_t> found;
   for (int i = 0; i < f.num_chunks; i++) {
@@ -374,7 +374,7 @@ host_arrays cuda_backend::scope_field_arrays(const fields &f) {
           const lorentzian_data *d = static_cast<const lorentzian_data *>(p->data);
           FOR_COMPONENTS(c) for (int cmp = 0; cmp < 2; cmp++) if (d->P[c][cmp]) {
             found[d->P[c][cmp]] = d->ntot;
-            found[d->P_prev[c][cmp]] = d->ntot;
+            found[d->dP[c][cmp]] = d->ntot;
           }
         }
         else if (is_gyrotropic(*p->s)) {

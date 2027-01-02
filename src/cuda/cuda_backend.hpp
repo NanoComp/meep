@@ -19,7 +19,7 @@
    the fields_backend interface of src/meep/backend.hpp.
 
    The device holds a copy of every host array of the BACKEND_FIELDS and BACKEND_DFT scopes
-   (with the P and P_prev arrays of Lorentzian polarizations), keyed by the host pointer, plus
+   (with the P and dP arrays of Lorentzian polarizations), keyed by the host pointer, plus
    the structure arrays the step reads (chi1inv, chi2/chi3, conductivity, PML coefficients,
    susceptibility sigma) and scratch arrays (f_minus_p, f_rderiv_int).  A step plan, built from
    the host data structures whenever they change, lists the kernel launches of one timestep in
@@ -356,10 +356,10 @@ private:
     std::vector<char> live;     // per point: P can be nonzero (else it stays +0)
     unsigned n_owned;
     std::vector<std::pair<ptrdiff_t, unsigned>> lookup; // (point, position), sorted
-    size_t offset; // of its P (npol x n) in pol_p, and of its P_prev in pol_pp
+    size_t offset; // of its P (npol x n) in pol_p, and of its dP in pol_dp
   };
   std::vector<pol_set> pol_sets;
-  device_vector<real> pol_p, pol_pp, pol_sigma, patch_save;
+  device_vector<real> pol_p, pol_dp, pol_sigma, patch_save;
   device_vector<ptrdiff_t> pol_idx;
   device_vector<int> patch_pos;
   device_vector<sparse_pol> pol_params;

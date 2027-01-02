@@ -95,8 +95,7 @@ bool susceptibility::needs_W_notowned(component c, realnum *W[NUM_FIELD_COMPONEN
   return false;
 }
 
-// for Lorentzian susc. the internal data is just a backup of P from
-// the previous timestep.
+// for Lorentzian susc. the internal data is P and its last increment, dP.
 void *lorentzian_susceptibility::new_internal_data(realnum *W[NUM_FIELD_COMPONENTS][2],
                                                    const grid_volume &gv) const {
   int num = 0;
@@ -119,13 +118,13 @@ void lorentzian_susceptibility::init_internal_data(realnum *W[NUM_FIELD_COMPONEN
   d->sz_data = sz_data;
   size_t ntot = d->ntot = gv.ntot();
   realnum *P = d->data;
-  realnum *P_prev = d->data + ntot;
+  realnum *dP = d->data + ntot;
   FOR_COMPONENTS(c) DOCMP2 {
     if (needs_P(c, cmp, W)) {
       d->P[c][cmp] = P;
-      d->P_prev[c][cmp] = P_prev;
+      d->dP[c][cmp] = dP;
       P += 2 * ntot;
-      P_prev += 2 * ntot;
+      dP += 2 * ntot;
     }
   }
 }
@@ -137,13 +136,13 @@ void *lorentzian_susceptibility::copy_internal_data(void *data) const {
   memcpy(dnew, d, d->sz_data);
   size_t ntot = d->ntot;
   realnum *P = dnew->data;
-  realnum *P_prev = dnew->data + ntot;
+  realnum *dP = dnew->data + ntot;
   FOR_COMPONENTS(c) DOCMP2 {
     if (d->P[c][cmp]) {
       dnew->P[c][cmp] = P;
-      dnew->P_prev[c][cmp] = P_prev;
+      dnew->dP[c][cmp] = dP;
       P += 2 * ntot;
-      P_prev += 2 * ntot;
+      dP += 2 * ntot;
     }
   }
   return (void *)dnew;
@@ -181,10 +180,7 @@ void lorentzian_susceptibility::update_P(realnum *W[NUM_FIELD_COMPONENTS][2],
                                          realnum *W_prev[NUM_FIELD_COMPONENTS][2], realnum dt,
                                          const grid_volume &gv, void *P_internal_data) const {
   lorentzian_data *d = (lorentzian_data *)P_internal_data;
-  const realnum omega2pi = 2 * pi * omega_0, g2pi = gamma * 2 * pi;
-  const realnum omega0dtsqr = omega2pi * omega2pi * dt * dt;
-  const realnum gamma1inv = 1 / (1 + g2pi * dt / 2), gamma1 = (1 - g2pi * dt / 2);
-  const realnum omega0dtsqr_denom = no_omega_0_denominator ? 0 : omega0dtsqr;
+  const lorentzian_coefficients coeff(omega_0, gamma, dt, no_omega_0_denominator);
   (void)W_prev; // unused;
 
   // TODO: add back lorentzian_unstable(omega_0, gamma, dt) if we can improve the stability test
@@ -193,7 +189,7 @@ void lorentzian_susceptibility::update_P(realnum *W[NUM_FIELD_COMPONENTS][2],
     if (d->P[c][cmp]) {
       const realnum *w = W[c][cmp], *s = sigma[c][component_direction(c)];
       if (w && s) {
-        realnum *p = d->P[c][cmp], *pp = d->P_prev[c][cmp];
+        realnum *p = d->P[c][cmp], *dp = d->dP[c][cmp];
 
         // directions/strides for offdiagonal terms, similar to update_eh
         const direction d = component_direction(c);
@@ -222,30 +218,26 @@ void lorentzian_susceptibility::update_P(realnum *W[NUM_FIELD_COMPONENTS][2],
             // some instabilities that occur near the boundaries
             // of materials; see PR #666
             if (s[i] != 0) {
-              realnum pcur = p[i];
-              p[i] = gamma1inv * (pcur * (2 - omega0dtsqr_denom) - gamma1 * pp[i] +
-                                  omega0dtsqr * (s[i] * w[i] + OFFDIAG(s1, w1, is1, is) +
-                                                 OFFDIAG(s2, w2, is2, is)));
-              pp[i] = pcur;
+              dp[i] += coeff.drive * (s[i] * w[i] + OFFDIAG(s1, w1, is1, is) +
+                                       OFFDIAG(s2, w2, is2, is)) -
+                       coeff.restoring * p[i] - coeff.damping * dp[i];
+              p[i] += dp[i];
             }
           }
         }
         else if (s1) { // 2x2 anisotropic
           PLOOP_OVER_VOL_OWNED(gv, c, i) {
             if (s[i] != 0) { // see above
-              realnum pcur = p[i];
-              p[i] = gamma1inv * (pcur * (2 - omega0dtsqr_denom) - gamma1 * pp[i] +
-                                  omega0dtsqr * (s[i] * w[i] + OFFDIAG(s1, w1, is1, is)));
-              pp[i] = pcur;
+              dp[i] += coeff.drive * (s[i] * w[i] + OFFDIAG(s1, w1, is1, is)) -
+                       coeff.restoring * p[i] - coeff.damping * dp[i];
+              p[i] += dp[i];
             }
           }
         }
         else { // isotropic
           PLOOP_OVER_VOL_OWNED(gv, c, i) {
-            realnum pcur = p[i];
-            p[i] = gamma1inv *
-                   (pcur * (2 - omega0dtsqr_denom) - gamma1 * pp[i] + omega0dtsqr * (s[i] * w[i]));
-            pp[i] = pcur;
+            dp[i] += coeff.drive * (s[i] * w[i]) - coeff.restoring * p[i] - coeff.damping * dp[i];
+            p[i] += dp[i];
           }
         }
       }
@@ -321,8 +313,12 @@ void noisy_lorentzian_susceptibility::update_P(realnum *W[NUM_FIELD_COMPONENTS][
     if (d->P[c][cmp]) {
       const realnum *s = sigma[c][component_direction(c)];
       if (s) {
-        realnum *p = d->P[c][cmp];
-        LOOP_OVER_VOL_OWNED(gv, c, i) { p[i] += gaussian_random(0, amp * sqrt(s[i])); }
+        realnum *p = d->P[c][cmp], *dp = d->dP[c][cmp];
+        LOOP_OVER_VOL_OWNED(gv, c, i) {
+          const double noise = gaussian_random(0, amp * sqrt(s[i]));
+          p[i] += noise;
+          dp[i] += noise; // the next step's increment includes the noise added to P
+        }
         // for uniform random numbers, use uniform_random(-1,1) * amp * sqrt(s[i])
         // for gaussian random numbers, use gaussian_random(0, amp * sqrt(s[i]))
       }

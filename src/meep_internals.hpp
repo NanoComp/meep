@@ -104,15 +104,30 @@ private:
 };
 
 /* The internal data of the polarization of a lorentzian_susceptibility (susceptibility.cpp):
-   P and its value at the previous timestep, P_prev, for each component and real/imaginary part
+   P and its last increment, dP, for each component and real/imaginary part
    that needs a polarization (NULL otherwise), ntot points each, in one allocation. */
 typedef struct {
   size_t sz_data;
   size_t ntot;
   realnum *P[NUM_FIELD_COMPONENTS][2];
-  realnum *P_prev[NUM_FIELD_COMPONENTS][2];
+  realnum *dP[NUM_FIELD_COMPONENTS][2];
   realnum data[1];
 } lorentzian_data;
+
+// coefficients of update_P, used by the CPU and GPU code; each is rounded once
+struct lorentzian_coefficients {
+  realnum damping, drive, restoring;
+  lorentzian_coefficients(realnum omega_0, realnum gamma, realnum dt, bool drude) {
+    const double h = pi * double(gamma) * double(dt);
+    const double omega_dt = 2 * pi * double(omega_0) * double(dt);
+    const double c = omega_dt * omega_dt / (1 + h);
+    // update_P subtracts damping * dP: a rounded (1 - h) / (1 + h) would be inaccurate
+    // when h is close to the single-precision epsilon
+    damping = 2 * h / (1 + h);
+    drive = c;
+    restoring = drude ? 0 : c;
+  }
+};
 
 /* The internal data of the polarization of a gyrotropic_susceptibility (susceptibility.cpp):
    for each component and real/imaginary part that needs a polarization, the three components
