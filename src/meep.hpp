@@ -21,6 +21,7 @@
 #include <limits>
 #include <memory>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <stdio.h>
@@ -1611,6 +1612,8 @@ public:
   // update_eh.cpp
   bool needs_W_prev(component c) const;
   bool update_eh(field_type ft, bool skip_w_components = false);
+  void subtract_integrated_sources(field_type ft,
+                                   std::vector<std::pair<realnum *, realnum> > &saved);
 
   bool alloc_f(component c);
   void figure_out_step_plan();
@@ -2344,6 +2347,12 @@ private:
   void prepare_update_eh(field_type ft);
   void prepare_update_pols(field_type ft);
   void prepare_eh_tiling(field_type ft);
+  // whether any process has integrated sources in D and B: the same on all processes
+  bool integrated_sources[2];
+  // whether update_eh subtracts them from ft = D_stuff or B_stuff (solve_cw does not use them)
+  bool subtracts_integrated_sources(field_type ft) const {
+    return integrated_sources[ft == B_stuff] && !chunks[0]->doing_solve_cw;
+  }
 
   // backend.cpp
   friend class fields_backend;
