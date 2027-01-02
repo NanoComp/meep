@@ -20,7 +20,7 @@ permissions:
 jobs:
   rerun:
     # At most two automatic re-runs, so a long outage does not loop.
-    if: github.event.workflow_run_conclusion == 'failure' && github.event.workflow_run.run_attempt < 3
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3
     runs-on: ubuntu-latest
     steps:
     - name: Re-run if the job never reached a runner
