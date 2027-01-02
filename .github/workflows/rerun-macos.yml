@@ -1,0 +1,42 @@
+name: re-run macOS CI after runner-assignment failures
+
+# Apple silicon runners are capacity-constrained, and GitHub sometimes fails
+# the job with "The job was not acquired by Runner of type hosted even after
+# multiple attempts" before any step runs.  That is not a Meep failure, so
+# re-run the job instead of leaving the check red.
+#
+# workflow_run is only triggered from the copy of this file on the default
+# branch, and it runs in the base repository's context, so it also re-runs
+# PRs from forks.  It never checks out the PR's code.
+
+on:
+  workflow_run:
+    workflows: ["run tests (macos)"]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  rerun:
+    # At most two automatic re-runs, so a long outage does not loop.
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    steps:
+    - name: Re-run if the job never reached a runner
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+        RUN_ID: ${{ github.event.workflow_run.id }}
+        ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+      run: |
+        # A job that GitHub could not hand to a runner fails with no steps;
+        # a build or test failure always has steps.
+        n=$(gh api "repos/${GH_REPO}/actions/runs/${RUN_ID}/attempts/${ATTEMPT}/jobs" \
+              --jq '[.jobs[] | select(.conclusion == "failure" and (.steps | length) == 0)] | length')
+        if [ "${n}" -gt 0 ]; then
+          echo "::notice::The macOS job was never picked up by a runner; re-running it."
+          gh run rerun "${RUN_ID}" --failed
+        else
+          echo "The macOS failure happened in a step, so it is a real failure; not re-running."
+        fi
