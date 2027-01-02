@@ -2347,9 +2347,12 @@ private:
   void prepare_update_eh(field_type ft);
   void prepare_update_pols(field_type ft);
   void prepare_eh_tiling(field_type ft);
-  bool has_integrated_sources(field_type ft);
-  bool integrated_sources[2];             // result of has_integrated_sources for D and B ...
-  unsigned long integrated_sources_epoch; // ... and the epochs.sources it belongs to
+  // whether any process has integrated sources in D and B: the same on all processes
+  bool integrated_sources[2];
+  // whether update_eh subtracts them from ft = D_stuff or B_stuff (solve_cw does not use them)
+  bool subtracts_integrated_sources(field_type ft) const {
+    return integrated_sources[ft == B_stuff] && !chunks[0]->doing_solve_cw;
+  }
 
   // backend.cpp
   friend class fields_backend;

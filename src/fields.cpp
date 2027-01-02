@@ -67,7 +67,7 @@ fields::fields(structure *s, double m, double beta, bool zero_fields_near_cylori
   backend_suspended = backend_busy = false;
   allow_cpu_fallback = true;
   host_stale = device_stale = 0;
-  integrated_sources_epoch = ~0UL; // not known yet
+  integrated_sources[0] = integrated_sources[1] = false;
   FOR_FIELD_TYPES(ft) {
     typedef realnum *realnum_ptr;
     comm_blocks[ft] = new realnum_ptr[num_chunks * num_chunks];
@@ -129,7 +129,7 @@ fields::fields(const fields &thef)
   backend_suspended = backend_busy = false;
   allow_cpu_fallback = thef.allow_cpu_fallback;
   host_stale = device_stale = 0;
-  integrated_sources_epoch = ~0UL; // not known yet
+  integrated_sources[0] = integrated_sources[1] = false;
   FOR_FIELD_TYPES(ft) {
     typedef realnum *realnum_ptr;
     comm_blocks[ft] = new realnum_ptr[num_chunks * num_chunks];
@@ -528,23 +528,26 @@ bool fields_chunk::alloc_f(component c) {
 void fields::require_source_components() {
   fix_boundary_sources(); // needed if add_srcdata put sources on non-owned points
 
-  int needed[NUM_FIELD_COMPONENTS];
+  int needed[NUM_FIELD_COMPONENTS + 2]; // the last two: integrated sources in D and B
   memset(needed, 0, sizeof(needed));
   for (int i = 0; i < num_chunks; i++) {
     FOR_FIELD_TYPES(ft) {
       for (const auto &src : chunks[i]->get_sources(ft)) {
         needed[src.c] = 1;
+        if (src.t()->is_integrated) needed[NUM_FIELD_COMPONENTS + (ft == B_stuff)] = 1;
       }
     }
   }
-  int allneeded[NUM_FIELD_COMPONENTS];
+  int allneeded[NUM_FIELD_COMPONENTS + 2];
   am_now_working_on(MpiAllTime);
-  or_to_all(needed, allneeded, NUM_FIELD_COMPONENTS);
+  or_to_all(needed, allneeded, NUM_FIELD_COMPONENTS + 2);
   finished_working();
 
   bool aniso2d = is_aniso2d();
   for (int c = 0; c < NUM_FIELD_COMPONENTS; ++c)
     if (allneeded[c]) _require_component(component(c), aniso2d);
+  for (int b = 0; b < 2; ++b)
+    integrated_sources[b] = allneeded[NUM_FIELD_COMPONENTS + b];
   epochs.sources++; // the collective follow-up to the process-local add_srcdata
 }
 
@@ -615,6 +618,7 @@ void fields::remove_sources() {
   sources = NULL;
   for (int i = 0; i < num_chunks; i++)
     chunks[i]->remove_sources();
+  integrated_sources[0] = integrated_sources[1] = false;
   epochs.sources++;
 }
 

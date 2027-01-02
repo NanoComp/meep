@@ -69,7 +69,7 @@ void fields::cpu_step() {
     step_db(B_stuff);
   }
   step_source(B_stuff);
-  if (!has_integrated_sources(B_stuff)) { // otherwise, update_eh(H_stuff) does this
+  if (!subtracts_integrated_sources(B_stuff)) { // otherwise, update_eh(H_stuff) does this
     auto step_timer = with_timing_scope(BoundarySteppingB);
     step_boundaries(B_stuff);
   }
@@ -100,7 +100,7 @@ void fields::cpu_step() {
     step_db(D_stuff);
   }
   step_source(D_stuff);
-  if (!has_integrated_sources(D_stuff)) { // otherwise, update_eh(E_stuff) does this
+  if (!subtracts_integrated_sources(D_stuff)) { // otherwise, update_eh(E_stuff) does this
     auto step_timer = with_timing_scope(BoundarySteppingD);
     step_boundaries(D_stuff);
   }

@@ -34,7 +34,7 @@ void fields::update_eh(field_type ft, bool skip_w_components) {
      exchanged between chunks, since non-diagonal chi1inv and chi3 also need the result at
      not-owned points.  D itself does not include these sources, so it is restored below. */
   const field_type ft2 = ft == E_stuff ? D_stuff : B_stuff;
-  const bool integrated = has_integrated_sources(ft2);
+  const bool integrated = subtracts_integrated_sources(ft2);
   std::vector<std::pair<realnum *, realnum> > saved; // original values, in order of subtraction
   if (integrated) {
     if (changed_materials) prepare_update_eh(ft); // (H == B may need to be separated)
@@ -56,24 +56,6 @@ void fields::update_eh(field_type ft, bool skip_w_components) {
       *it->first = it->second;
     step_boundaries(ft2);
   }
-}
-
-// Whether any process has integrated sources for ft = D_stuff or B_stuff.  Collective.
-bool fields::has_integrated_sources(field_type ft) {
-  if (chunks[0]->doing_solve_cw) return false; // sources are not used in the iterations
-  if (integrated_sources_epoch != epochs.sources) {
-    bool found[2] = {false, false};
-    for (int i = 0; i < num_chunks; i++)
-      for (int b = 0; b < 2; b++)
-        for (const src_vol &sv : chunks[i]->sources[b ? B_stuff : D_stuff])
-          found[b] = found[b] || sv.t()->is_integrated;
-    am_now_working_on(MpiAllTime);
-    for (int b = 0; b < 2; b++)
-      integrated_sources[b] = or_to_all(found[b]);
-    finished_working();
-    integrated_sources_epoch = epochs.sources;
-  }
-  return integrated_sources[ft == B_stuff];
 }
 
 void fields_chunk::subtract_integrated_sources(field_type ft,
