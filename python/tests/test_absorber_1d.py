@@ -1,5 +1,6 @@
 import unittest
 
+import numpy as np
 from meep.materials import Al
 from utils import ApproxComparisonTestCase
 
@@ -144,6 +145,34 @@ class TestAbsorber(ApproxComparisonTestCase):
         # removed (nearly) all of the energy.
         p = sim.get_field_point(mp.Hz, v).real
         self.assertAlmostEqual(abs(p), 1e-7 * record["max_abs"])
+
+    def test_absorber_geometry_center(self):
+        """The absorber must be at the edges of the cell wherever its center is."""
+
+        def fields(center):
+            sim = mp.Simulation(
+                cell_size=mp.Vector3(6, 5),
+                geometry_center=center,
+                resolution=10,
+                sources=[
+                    mp.Source(
+                        src=mp.GaussianSource(1, fwidth=0.4),
+                        component=mp.Ez,
+                        center=center,
+                    )
+                ],
+                boundary_layers=[
+                    mp.Absorber(1, direction=mp.X),
+                    mp.Absorber(1.5, direction=mp.Y, side=mp.High),
+                ],
+            )
+            sim.run(until=12)
+            return sim.get_array(component=mp.Ez, center=center, size=sim.cell_size)
+
+        expected = fields(mp.Vector3())
+        self.assertGreater(np.max(np.abs(expected)), 0)
+        tol = 1e-4 if mp.is_single_precision() else 1e-8
+        self.assertClose(expected, fields(mp.Vector3(4, -3)), epsilon=tol)
 
 
 if __name__ == "__main__":

@@ -53,6 +53,7 @@ TESTS =                                        \
     $(TEST_DIR)/test_chunks.py                 \
     $(TEST_DIR)/test_conductivity.py           \
     $(TEST_DIR)/test_cuda_backend.py           \
+    $(TEST_DIR)/test_cyl_absorption.py         \
     $(TEST_DIR)/test_cyl_ellipsoid.py          \
     $(TEST_DIR)/test_dft_energy.py             \
     $(TEST_DIR)/test_dft_fields.py             \

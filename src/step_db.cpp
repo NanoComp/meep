@@ -336,6 +336,8 @@ void fields_chunk::step_db(field_type ft) {
             fcnd[i] = ((1 - dt2 * cnd[i]) * fcnd[i] + dfcnd) * cndinv[i];
             dfcnd = fcnd[i] - fcnd_prev;
           }
+          else if (cnd) // conductivity without PML in this direction has no f_cond
+            dfcnd = ((1 - dt2 * cnd[i]) * the_f[i] + dfcnd) * cndinv[i] - the_f[i];
           KSTRIDE_DEF(dsig, k, is, gv);
           DEF_k;
           KSTRIDE_DEF(dsigu, ku, is, gv);
@@ -389,6 +391,8 @@ void fields_chunk::step_db(field_type ft) {
             fcnd[i] = ((1 - dt2 * cnd[i]) * fcnd[i] + dfcnd) * cndinv[i];
             dfcnd = fcnd[i] - fcnd_prev;
           }
+          else if (cnd) // conductivity without PML in this direction has no f_cond
+            dfcnd = ((1 - dt2 * cnd[i]) * the_f[i] + dfcnd) * cndinv[i] - the_f[i];
           KSTRIDE_DEF(dsig, k, is, gv);
           DEF_k;
           KSTRIDE_DEF(dsigu, ku, is, gv);

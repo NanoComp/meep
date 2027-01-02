@@ -593,6 +593,8 @@ __global__ void __launch_bounds__(BLOCK)
     D.fcnd[i] = ((1 - D.dt2 * D.cnd[i]) * D.fcnd[i] + dfcnd) * D.cndinv[i];
     dfcnd = D.fcnd[i] - fcnd_prev;
   }
+  else if (D.cnd) // conductivity without PML in this direction has no f_cond
+    dfcnd = ((1 - D.dt2 * D.cnd[i]) * the_f[i] + dfcnd) * D.cndinv[i] - the_f[i];
   const int k = kindex(D.k, i1, i2, i3), ku = kindex(D.ku, i1, i2, i3);
   the_f[i] = ((D.kap ? D.kap[k] - D.sig[k] : 1) * the_f[i] + dfcnd) * (D.siginv ? D.siginv[k] : 1);
   if (D.fu)
