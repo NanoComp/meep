@@ -22,6 +22,18 @@ jobs:
             sanitizer: "undefined"
             configure-options: "CC=clang CXX=clang++ LD=clang++"
             debug-options: "-gmlt"
+          # clang (rather than gcc) so that OpenMP uses LLVM's libomp, whose
+          # Archer tool tells TSan about OpenMP synchronization; libgomp is not
+          # TSan-aware and yields false positives at every parallel region.
+          #
+          # FLIBS is given explicitly because configure otherwise derives it from
+          # a gfortran link with LDFLAGS=-fsanitize=thread, which adds GCC's
+          # libtsan to every program alongside clang's TSan runtime, and two TSan
+          # runtimes in one process crash at startup.
+          - name-suffix: "TSAN"
+            sanitizer: "thread"
+            configure-options: "--with-openmp CC=clang CXX=clang++ LD=clang++ FLIBS='-lgfortran -lquadmath -lm'"
+            debug-options: "-O1 -g1"
 
     steps:
     - name: Cache apt packages
@@ -40,7 +52,7 @@ jobs:
         sudo apt-get update -y
         sudo apt-get install -y autoconf automake clang libaec-dev libctl-dev \
           libfftw3-dev libharminv-dev libhdf5-dev \
-          libtool mpb mpb-dev ccache
+          libomp-dev libtool mpb mpb-dev ccache
         mkdir -p ~/apt-cache
         cp /var/cache/apt/archives/*.deb ~/apt-cache/ 2>/dev/null || true
 
@@ -48,6 +60,12 @@ jobs:
       uses: actions/checkout@v7
     - name: Autoreconf
       run: autoreconf -if
+    - name: Set up ThreadSanitizer runtime
+      if: matrix.sanitizer == 'thread'
+      # TSan fails at startup ("unexpected memory mapping") under the runner's
+      # default ASLR entropy. This must precede the build, which runs the
+      # instrumented sphere_quad program to generate src/sphere-quad.h.
+      run: sudo sysctl vm.mmap_rnd_bits=28
     - name: configure
       run: |
         ./configure \
@@ -58,6 +76,28 @@ jobs:
           ${{ matrix.configure-options }}
     - name: make
       run: make -j$(nproc)
+    - name: Set up Archer for ThreadSanitizer
+      if: matrix.sanitizer == 'thread'
+      # Only for the tests: Archer is loaded into every OpenMP program, so it
+      # is not set up until after the build, and it must come from the same
+      # LLVM as clang (the runner has several LLVM versions installed).
+      run: |
+        LLVM_PREFIX=$(dirname "$(dirname "$(readlink -f "$(command -v clang)")")")
+        ARCHER="${LLVM_PREFIX}/lib/libarcher.so"
+        if [ ! -e "${ARCHER}" ]; then
+          echo "::error::${ARCHER} not found; TSan would report OpenMP false positives"
+          exit 1
+        fi
+        echo "Using ${ARCHER} for $(clang --version | head -n 1)"
+        echo "OMP_TOOL_LIBRARIES=${ARCHER}" >> $GITHUB_ENV
+        # Without MPI, 'make check' runs the C++ tests without setting
+        # OMP_NUM_THREADS, in which case Meep uses a single thread.
+        echo "OMP_NUM_THREADS=2" >> $GITHUB_ENV
+        # verbose=1 logs whether Archer was loaded by the OpenMP runtime
+        echo "ARCHER_OPTIONS=verbose=1" >> $GITHUB_ENV
+        # ignore_noninstrumented_modules=1 (as Archer recommends) because the
+        # OpenMP runtime is not instrumented; Meep's own code is still checked.
+        echo "TSAN_OPTIONS=second_deadlock_stack=1 ignore_noninstrumented_modules=1" >> $GITHUB_ENV
     - name: Run sanitizer
       run: make -j$(nproc) check
     - name: Archive test logs

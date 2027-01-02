@@ -2,10 +2,20 @@ name: run tests (macos)
 
 on:
   pull_request:
+  # Only master: a push to a PR branch is already tested by pull_request, and
+  # Apple silicon runners are scarce enough that a second job per commit
+  # lengthens the queue for both.
   push:
+    branches: [master]
   schedule:
     - cron: 0 2 * * * # run at 2 AM UTC
   workflow_dispatch:
+
+# A new commit on a PR cancels that PR's previous (often still queued) run.
+# Runs on master are never cancelled, so every master commit gets a result.
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Apple silicon (arm64) build, addressing the "CI support" item of #1853.
 # Mirrors the serial double-precision Linux job, same dependency revisions and
